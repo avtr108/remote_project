@@ -2,23 +2,33 @@
 # Git is the source of truth: edits made in the dashboard for these keys are overwritten.
 # API keys do NOT belong here. Set them in Railway variables or the dashboard (Keys > Providers).
 
+# Model layer: OpenRouter (key: OPENROUTER_API_KEY in Railway variables). To switch models,
+# change only the IDs in this file. IDs verified against openrouter.ai/api/v1/models
+# (2026-12-13): Haiku 5.5 $0.10/$0.50 and Sonnet 5.5 $2/$10 per 1M tokens, 1M context, tools.
 # Haiku runs the main loop: every message, tool call and routine reasoning step.
 model:
-  provider: anthropic
-  default: claude-haiku-5-5
+  provider: openrouter
+  default: anthropic/claude-haiku-5.5
 
 # Sonnet runs delegated subagents. Hermes decides on its own to delegate tasks that
 # need heavier reasoning, judgment or long-form writing (delegate_task).
 delegation:
-  provider: anthropic
-  model: claude-sonnet-5-5
+  provider: openrouter
+  model: anthropic/claude-sonnet-5.5
 
-# Shortcuts for switching the model inside a chat: /model sonnet, /model haiku (session only).
+# Shortcuts for switching the model inside a chat (session only): /model sonnet, /model haiku.
+# direct-* go straight to Anthropic (ANTHROPIC_API_KEY) and are the rollback path.
 model_aliases:
   sonnet:
+    provider: openrouter
+    model: anthropic/claude-sonnet-5.5
+  haiku:
+    provider: openrouter
+    model: anthropic/claude-haiku-5.5
+  direct-sonnet:
     provider: anthropic
     model: claude-sonnet-5-5
-  haiku:
+  direct-haiku:
     provider: anthropic
     model: claude-haiku-5-5
 
@@ -38,10 +48,9 @@ web:
   backend: tavily
 
 # Failover chain, tried in order when the primary fails (rate limit, overload, connection or
-# auth errors). Entries need both provider and model. Same Anthropic key, so it works now.
+# auth errors). Entries need both provider and model. Same model via the direct Anthropic key,
+# so an OpenRouter outage does not stop Hermes and a failover never silently costs more.
+# Escalation to Sonnet is deliberate (/model sonnet or delegation), not a failover.
 fallback_providers:
   - provider: anthropic
-    model: claude-sonnet-5-5
-  # Cross-provider step: enable once that provider's key is set and the model ID is checked.
-  # - provider: openrouter
-  #   model: <model id from openrouter.ai/models>
+    model: claude-haiku-5-5

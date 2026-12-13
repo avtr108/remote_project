@@ -6,11 +6,11 @@ Personal Hermes Agent on Railway. Based on [arjunkomath/hermes-agent-railway-tem
 
 | Role | Model |
 |---|---|
-| Main loop: tool calls, routine reasoning | `claude-haiku-5-5` |
-| Delegated subagents: heavy reasoning, writing | `claude-sonnet-5-5` |
-| Switch in chat | `/model sonnet`, `/model haiku` |
+| Main loop: tool calls, routine reasoning | `anthropic/claude-haiku-5.5` via OpenRouter |
+| Delegated subagents: heavy reasoning, writing | `anthropic/claude-sonnet-5.5` via OpenRouter |
+| Switch in chat | `/model sonnet`, `/model haiku`; rollback to direct Anthropic: `/model direct-haiku` |
 | Interview skill | `skills/personal/onboarding-interview`, run with `/onboarding-interview` |
-| Failover | Haiku, then Sonnet on the same Anthropic key; cross-provider step is a commented placeholder |
+| Failover | Haiku via the direct Anthropic key (cross-provider, same price class); no automatic step up to Sonnet |
 | Memory | Saves need approval (`memory.write_approval`); review with `/memory pending` |
 | Web search | Tavily; needs `TAVILY_API_KEY` in Railway variables |
 | Daily briefing | `skills/personal/daily-briefing`, set up with `/daily-briefing` (creates a cron job) |
@@ -20,7 +20,7 @@ On every boot `merge-config.py` merges the overlay into `/data/.hermes/config.ya
 
 ## Secrets
 
-Never commit keys. Set `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and channel tokens in Railway variables or the Hermes dashboard.
+Never commit keys. Set `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and channel tokens in Railway variables or the Hermes dashboard.
 
 ## Checks
 
