@@ -1,0 +1,59 @@
+# Central model configuration: the single place where model ids and cost limits live.
+# Read by scripts/models_config.py (validation, overlay drift check), scripts/cost_report.py
+# and scripts/openrouter_smoke.py. It does NOT change the running agent: the live routing is
+# still hermes-overlay.yaml, and scripts/check.py fails if the two disagree.
+# Prices: OpenRouter public model list, fetched 2026-12-14 (USD per 1M tokens, "unverified" if
+# not re-checked): https://openrouter.ai/api/v1/models
+
+provider: openrouter
+key_env: OPENROUTER_API_KEY          # name only, the value lives in Railway variables
+
+tiers:
+  default:        # main loop, simple summaries, daily briefing
+    id: anthropic/claude-haiku-5.5   # live since 2026-12-13
+    price_in: 0.10
+    price_out: 0.50
+    context: 1000000
+  lightweight:    # candidate for classification / formatting; same as default until a Stage B test passes
+    id: anthropic/claude-haiku-5.5
+    price_in: 0.10
+    price_out: 0.50
+    context: 1000000
+  reasoning:      # deliberate escalation only (conflicting sources, complex research)
+    id: anthropic/claude-sonnet-5.5  # live as delegation model
+    price_in: 2.00
+    price_out: 10.00
+    context: 1000000
+
+# Models to try in Stage B, never active until a test passes and the PO approves.
+candidates:
+  - {id: qwen/qwen3.7-flash,          tier: lightweight, price_in: 0.03,  price_out: 0.13, context: 1000000, tools: true}
+  - {id: deepseek/deepseek-v4.1-flash, tier: lightweight, price_in: 0.05, price_out: 0.48, context: 1048576, tools: true}
+  - {id: nvidia/nemotron-3.5-lightning, tier: lightweight, price_in: 0.02, price_out: 0.09, context: 1048576, tools: true}
+  - {id: anthropic/claude-opus-5.5,   tier: reasoning,   price_in: 4.00,  price_out: 20.00, context: 1000000, tools: true}
+
+# Direct Anthropic route, used only as the rollback path (aliases direct-haiku / direct-sonnet).
+direct_anthropic:
+  default: claude-haiku-5-5
+  reasoning: claude-sonnet-5-5
+
+# Failover policy. Live today: same model via the direct Anthropic key. Never a costlier model.
+fallback:
+  enabled: true            # PO decision pending (see docs/openrouter-integration.md); false = empty lists
+  same_model_only: true
+  allow_costlier: false
+  require_approval: true   # Hermes cannot enforce this itself; changing this file needs a reviewed PR
+
+limits:
+  max_retries: 2           # target for agent.api_max_retries (Hermes default 3)
+  timeout_seconds: 60      # per request
+  max_turns_cron: 20       # target for agent.max_turns on cron runs (Hermes default 500)
+
+# Budget for USD 10 credit lasting 3-6 months => USD 1.7 to 3.3 per month. Use the middle.
+budget:
+  monthly_usd: 2.50
+  warn_ratio: 0.70
+  hard_stop_ratio: 1.00
+  per_job_monthly_usd:     # key = cron job id (session ids are cron_<job id>_<timestamp>); "default" for the rest
+    default: 0.40
+  # Unattributed chat sessions (source != cron) count against the monthly total only.
