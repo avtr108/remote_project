@@ -45,6 +45,10 @@ def check_overlay():
     if not isinstance(overlay, dict) or not overlay:
         fail(f"{OVERLAY.name}: must be a non-empty mapping")
         return
+    # Failover is off by decision; re-enabling it must be a deliberate edit of this check too.
+    for key in ("fallback_providers", "fallback_model"):
+        if overlay.get(key) != []:
+            fail(f"{OVERLAY.name}: {key} must be an explicit empty list (failover is off)")
     for path, value in walk(overlay):
         if SECRET_KEY.search(path.rsplit(".", 1)[-1]) and value not in (None, ""):
             fail(f"{OVERLAY.name}: {path} looks like a secret; set it in Railway variables instead")
@@ -71,6 +75,9 @@ def check_merge():
             "model": {"provider": "openrouter", "default": "x", "base_url": "https://old.example"},
             "memory": {"memory_enabled": True, "user_char_limit": 1375},
             "keep_me": {"untouched": True},
+            # A failover left in the live config by an earlier overlay or the dashboard must be cleared.
+            "fallback_providers": [{"provider": "anthropic", "model": "claude-sonnet-5-5"}],
+            "fallback_model": {"provider": "anthropic", "model": "claude-sonnet-5-5"},
         }))
         res = run_merge(home)
         if res.returncode != 0 or "merged" not in res.stdout:
@@ -87,6 +94,9 @@ def check_merge():
                     node = node[int(idx)] if isinstance(node, list) else None
             if node != value:
                 fail(f"merge-config.py: {path} is {node!r} after merge, overlay says {value!r}")
+        for key in ("fallback_providers", "fallback_model"):
+            if merged.get(key) != []:
+                fail(f"merge-config.py: {key} is {merged.get(key)!r} after merge, failover must stay off (empty list)")
         if merged.get("keep_me") != {"untouched": True}:
             fail("merge-config.py: dropped a key that is not in the overlay")
         if merged.get("memory", {}).get("user_char_limit") != 1375:

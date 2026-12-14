@@ -47,10 +47,14 @@ memory:
 web:
   backend: tavily
 
-# Failover chain, tried in order when the primary fails (rate limit, overload, connection or
-# auth errors). Entries need both provider and model. Same model via the direct Anthropic key,
-# so an OpenRouter outage does not stop Hermes and a failover never silently costs more.
-# Escalation to Sonnet is deliberate (/model sonnet or delegation), not a failover.
-fallback_providers:
-  - provider: anthropic
-    model: claude-haiku-5-5
+# Failover is OFF (PO decision 2026-12-14): no silent switch to another model, in particular
+# none to a more expensive one. The merge never deletes keys, so both keys are set to explicit
+# empty lists. Hermes merges fallback_providers and the legacy fallback_model into one chain
+# (hermes_cli/fallback_config.py); two empty lists give an empty chain.
+# Previous values, for rollback:
+#   fallback_providers:
+#     - provider: anthropic
+#       model: claude-sonnet-5-5
+# Sonnet stays in use only as the delegation model above (a deliberate choice, not a failover).
+fallback_providers: []
+fallback_model: []

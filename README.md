@@ -10,7 +10,7 @@ Personal Hermes Agent on Railway. Based on [arjunkomath/hermes-agent-railway-tem
 | Delegated subagents: heavy reasoning, writing | `anthropic/claude-sonnet-5.5` via OpenRouter |
 | Switch in chat | `/model sonnet`, `/model haiku`; rollback to direct Anthropic: `/model direct-haiku` |
 | Interview skill | `skills/personal/onboarding-interview`, run with `/onboarding-interview` |
-| Failover | Haiku via the direct Anthropic key (cross-provider, same price class); no automatic step up to Sonnet |
+| Failover | **Off.** `fallback_providers` and `fallback_model` are explicit empty lists, so a failing call errors out instead of switching model |
 | Memory | Saves need approval (`memory.write_approval`); review with `/memory pending` |
 | Web search | Tavily; needs `TAVILY_API_KEY` in Railway variables |
 | Daily briefing | `skills/personal/daily-briefing`, set up with `/daily-briefing` (creates a cron job) |
