@@ -21,5 +21,9 @@ jobs:
         run: pip install pyyaml==6.0.2
       - name: Overlay, merge script, skills, Railway and Dockerfile checks
         run: python3 scripts/check.py
+      - name: Model config, cost report and OpenRouter smoke tests (no network, no keys)
+        run: |
+          python3 scripts/models_config.py
+          python3 -I -m unittest discover -s tests -t .
       - name: Shellcheck entrypoint
         run: shellcheck docker-entrypoint.sh
