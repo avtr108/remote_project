@@ -22,6 +22,11 @@ export HERMES_DASHBOARD_BASIC_AUTH_USERNAME="$dashboard_username"
 export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD="$dashboard_password"
 export HERMES_DASHBOARD_BASIC_AUTH_SECRET="$dashboard_secret"
 
+# Cron scripts must live under $HERMES_HOME/scripts; git wins on every boot.
+mkdir -p "${HERMES_HOME:-/data/.hermes}/scripts" \
+    && cp /usr/local/share/hermes-scripts/*.py "${HERMES_HOME:-/data/.hermes}/scripts/" \
+    || echo "[scripts] sync failed, continuing"
+
 python /usr/local/bin/hermes-merge-config || echo "[overlay] merge step failed, continuing"
 
 exec /opt/hermes/docker/entrypoint-dispatch.sh "$@"

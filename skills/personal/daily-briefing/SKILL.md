@@ -16,9 +16,9 @@ metadata:
 - The user asks to pause, move or stop it: use the `cronjob` tool (`list`, then `update`, `pause` or `remove`).
 
 ## Setup
-1. Ask two things, one message: what time (default 07:30) and which time zone (default Europe/Berlin), and the town for the weather (default: home base from memory, if known).
+1. Ask two things, one message: what time (default 07:30) and which time zone (default Europe/Berlin). The weather town is fixed: Freiburg im Breisgau, by coordinates.
 2. Check `cronjob` `list` first. If a job named `daily-briefing` exists, update it instead of creating a second one.
-3. Create the job: `action: create`, `name: daily-briefing`, `schedule` as a cron expression for that local time (convert to the scheduler's time zone if it is not the same), `skills: ["daily-briefing"]`, `attach_to_session: true`, and a `prompt` that says "Run the daily briefing" plus the town and time zone. Omit `deliver` so it goes to this chat.
+3. Create the job: `action: create`, `name: daily-briefing`, `schedule` as a cron expression for that local time (convert to the scheduler's time zone if it is not the same), `skills: ["daily-briefing"]`, `script: weather_daily.py`, `attach_to_session: false` (each briefing runs in its own fresh session and never piles up in the chat history), and a `prompt` that says "Run the daily briefing" plus the time zone. Omit `deliver` so it goes to this chat.
 4. Confirm in one line: time, time zone, town, and how to stop it ("say: stop the daily briefing").
 
 ## Briefing
@@ -26,7 +26,7 @@ Keep it short enough to read on a phone lock screen, in the user's language (Ger
 
 1. **Heute / Today:** reminders and scheduled jobs due today (`cronjob` `list`), and dated items from memory. If nothing: "Nichts Festes heute."
 2. **Offen / Open:** at most 3 open items or follow-ups from memory, oldest first.
-3. **Wetter / Weather:** one line for the town via web search (high/low, rain, wind). If web search is unavailable or fails, leave this line out. Never guess the weather.
+3. **Wetter / Weather:** one line for Freiburg im Breisgau from the weather JSON the cron script put into your context (high/low, rain, wind, clothing). Say the data status if it is not `VALID` (for example "nur eine Quelle"). If the JSON is missing or the day is `UNAVAILABLE`, write "Wetter nicht verfügbar". Never use web search for weather, never guess, and never use a Swiss or other "Freiburg".
 4. Optional, one line: a useful nudge from memory (for example an upcoming trip or deadline). Skip if there is none.
 
 ## Rules

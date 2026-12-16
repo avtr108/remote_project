@@ -149,7 +149,14 @@ def check_dockerfile():
         fail("Dockerfile: base image must be pinned by digest (@sha256:...)")
 
 
-for check in (check_overlay, check_merge, check_skills, check_railway, check_dockerfile):
+def check_unit_tests():
+    res = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+                         cwd=ROOT, capture_output=True, text=True)
+    if res.returncode != 0:
+        fail(f"tests/ failed:\n{res.stderr[-1500:]}")
+
+
+for check in (check_overlay, check_merge, check_skills, check_railway, check_dockerfile, check_unit_tests):
     check()
 
 if errors:
