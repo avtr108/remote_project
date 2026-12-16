@@ -54,3 +54,20 @@ web:
 fallback_providers:
   - provider: anthropic
     model: claude-haiku-5-5
+
+# Session policy for the Telegram chat (PO decision 2026-12-14): a fresh session once a day and
+# after a quiet spell, and old sessions are archived (kept, hidden) after ~30 days. Default was
+# mode "none": one chat session that only compression ever shortens. On a reset Hermes first gives
+# the agent one turn to save memory (those writes still wait for approval) and tells the user.
+# Cron jobs are not affected: every cron run is already its own session.
+# Rollback: set session_reset.mode back to "none" and sessions.auto_archive to false, explicitly
+# (the overlay merge never deletes keys). Archiving hides sessions, it does not delete them;
+# auto_prune (deletion) stays off on purpose.
+session_reset:
+  mode: both
+  at_hour: 4          # daily reset, in the Hermes time zone (HERMES_TIMEZONE or config timezone, else server time = UTC on Railway, i.e. 05:00 Berlin)
+  idle_minutes: 480   # new session after 8 h without a message
+sessions:
+  auto_archive: true
+  auto_archive_days: 30
+  min_interval_hours: 24
