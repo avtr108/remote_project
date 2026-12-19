@@ -14,7 +14,7 @@ metadata:
 The user names a place and a day, for example "Feldberg morgen", "Wetter Schauinsland Samstag", "was soll ich für den Belchen einpacken". No cron job; answer on request.
 
 ## Run
-1. Turn the day into `--date`: `heute`, `morgen`, `übermorgen` or `YYYY-MM-DD` (Europe/Berlin). No day given: `morgen`. Several days: `--days 2` or `3`.
+1. Pass the user's day word as it is to `--date`: `heute`, `morgen`, `übermorgen`, a weekday (`Sonntag`) or `YYYY-MM-DD`. Do not convert it yourself: the script knows the real date and time. No day given: `morgen`. Several days: `--days 2` or `3`. If the day is unclear (for example "am Wochenende"), ask which day.
 2. Run with the terminal tool:
    `python3 $HERMES_HOME/scripts/weather.py --mode trip --place "<Ort>" --date <Datum>`
 3. Read the JSON `status`:
@@ -22,9 +22,14 @@ The user names a place and a day, for example "Feldberg morgen", "Wetter Schauin
    - `NOT_FOUND`, `BAD_DATE`, `TOO_FAR_AHEAD`: say so in one line using `note`.
    - Otherwise there is one entry under `locations`: write the answer.
 
+## Date
+- The script's `today` and the dates in `days` are the real date. Your own idea of today's date can be wrong: never correct the script's date, never call it wrong, never fall back to web search because of it.
+- After midnight and before 05:00, `morgen` means the coming daytime, so the script returns today's date and sets `date_note`. Show that in one line ("Sonntag, 20.12.").
+- Always write the weekday and date in the answer so the user can spot a misunderstanding.
+
 ## Answer
 Short, in the user's language (default German), readable on a phone:
-1. **Ort, Tag:** temperature range (`worst_case.tmin`..`tmax`), rain (`prob_max` % and `precip_sum` mm), wind and gusts (`gust_max` km/h, `assessment.wind`), snow (`assessment.snow`).
+1. **Ort, Wochentag Datum:** temperature range (`worst_case.tmin`..`tmax`), rain (`prob_max` % and `precip_sum` mm), wind and gusts (`gust_max` km/h, `assessment.wind`), snow (`assessment.snow`).
 2. **Einpacken:** the items in `assessment.packing`, plus `assessment.clothing`. Add only basics that do not depend on weather (water, snacks, phone charged); in winter add a headlamp because it gets dark around 16:30.
 3. **Daten:** `status`, sources used, and `assessment.note` (path conditions and snow depth are not assessed).
 

@@ -453,22 +453,42 @@ def main(argv=None):
     return 0
 
 
-def parse_trip_date(text, today):
-    if not text or text.lower() in ("morgen", "tomorrow"):
-        return today + timedelta(days=1)
-    if text.lower() in ("heute", "today"):
-        return today
-    if text.lower() in ("übermorgen", "uebermorgen"):
-        return today + timedelta(days=2)
-    return date.fromisoformat(text)
+NIGHT_END = 5  # before 05:00 local, "morgen" means the coming daytime, i.e. today's date
+WEEKDAYS = {"montag": 0, "monday": 0, "dienstag": 1, "tuesday": 1, "mittwoch": 2, "wednesday": 2,
+            "donnerstag": 3, "thursday": 3, "freitag": 4, "friday": 4, "samstag": 5, "saturday": 5,
+            "sonnabend": 5, "sonntag": 6, "sunday": 6}
+
+
+def parse_trip_date(text, now_local):
+    """Return (date, note). note explains a non-obvious reading, else None."""
+    today = now_local.date()
+    word = (text or "morgen").strip().lower()
+    night = now_local.hour < NIGHT_END
+    if word in ("morgen", "tomorrow"):
+        if night:
+            return today, f"nach Mitternacht gefragt: 'morgen' = {WEEKDAY_NAMES[today.weekday()]} {today:%d.%m.}"
+        return today + timedelta(days=1), None
+    if word in ("heute", "today"):
+        return today, None
+    if word in ("übermorgen", "uebermorgen"):
+        return today + timedelta(days=1 if night else 2), None
+    if word in WEEKDAYS:
+        ahead = (WEEKDAYS[word] - today.weekday()) % 7  # today counts: "Sonntag" on a Sunday is today
+        return today + timedelta(days=ahead), None
+    return date.fromisoformat(word), None
+
+
+WEEKDAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
 
 def trip_report(args, now=None, geocoder=geocode, fetchers=None):
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    today = now_utc.astimezone(TZ).date()
-    base = {"generated_at": now_utc.isoformat(), "mode": "trip", "locations": {}}
+    now_local = now_utc.astimezone(TZ)
+    today = now_local.date()
+    base = {"generated_at": now_utc.isoformat(), "mode": "trip", "locations": {},
+            "today": f"{WEEKDAY_NAMES[today.weekday()]} {today.isoformat()}"}
     try:
-        trip_date = parse_trip_date(args.date, today)
+        trip_date, date_note = parse_trip_date(args.date, now_local)
     except ValueError:
         return {**base, "status": "BAD_DATE", "note": f"Datum nicht erkannt: {args.date}"}
     if trip_date < today:
@@ -487,7 +507,10 @@ def trip_report(args, now=None, geocoder=geocode, fetchers=None):
     else:
         return {**base, "status": "NOT_FOUND", "note": "--place oder --lat/--lon fehlt"}
     days = max(1, min(3, args.days))
-    return build_report("trip", now, args.cache_dir, fetchers, {key: loc}, trip_date, days)
+    report = build_report("trip", now, args.cache_dir, fetchers, {key: loc}, trip_date, days)
+    report["today"] = base["today"]
+    report["date_note"] = date_note
+    return report
 
 
 if __name__ == "__main__":
