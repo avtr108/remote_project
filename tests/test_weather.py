@@ -160,10 +160,10 @@ class Trip(unittest.TestCase):
         base.update(kw)
         return type("Args", (), base)
 
-    def trip(self, geocoder=None, om=None, dwd=None, **kw):
+    def trip(self, geocoder=None, om=None, dwd=None, now=NOW, **kw):
         om = om if om is not None else week()
         dwd = dwd if dwd is not None else week()
-        return weather.trip_report(self.args(**kw), NOW, geocoder or (lambda name: []), fetchers(om, dwd))
+        return weather.trip_report(self.args(**kw), now, geocoder or (lambda name: []), fetchers(om, dwd))
 
     def test_known_place_tomorrow_by_default(self):
         rep = self.trip(place="Feldberg")
@@ -232,3 +232,19 @@ class Trip(unittest.TestCase):
 
     def test_trip_output_is_json_serialisable(self):
         json.dumps(self.trip(place="Feldberg", days=3), ensure_ascii=False)
+
+    def test_morgen_after_midnight_means_the_coming_day(self):
+        night = datetime(2026, 12, 10, 23, 55, tzinfo=timezone.utc)  # Friday 00:55 Berlin
+        rep = self.trip(place="Feldberg", date="morgen", now=night)
+        self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], FRI)
+        self.assertEqual(rep["today"], f"Freitag {FRI}")
+        self.assertIn("Mitternacht", rep["date_note"])
+        day_rep = self.trip(place="Feldberg", date="morgen")  # Thursday 07:00
+        self.assertEqual(day_rep["locations"]["feldberg"]["days"][0]["date"], FRI)
+        self.assertIsNone(day_rep["date_note"])
+
+    def test_weekday_names(self):
+        rep = self.trip(place="Feldberg", date="Sonntag")
+        self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], SUN)
+        rep = self.trip(place="Feldberg", date="donnerstag")  # today is Thursday
+        self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
