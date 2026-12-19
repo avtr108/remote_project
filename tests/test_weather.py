@@ -150,3 +150,85 @@ class Weather(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Trip(unittest.TestCase):
+    """mode "trip": one place, one to three days, for day trips like Feldberg tomorrow."""
+
+    def args(self, **kw):
+        base = dict(place=None, lat=None, lon=None, elevation=None, date=None, days=1, cache_dir=None)
+        base.update(kw)
+        return type("Args", (), base)
+
+    def trip(self, geocoder=None, om=None, dwd=None, **kw):
+        om = om if om is not None else week()
+        dwd = dwd if dwd is not None else week()
+        return weather.trip_report(self.args(**kw), NOW, geocoder or (lambda name: []), fetchers(om, dwd))
+
+    def test_known_place_tomorrow_by_default(self):
+        rep = self.trip(place="Feldberg")
+        loc = rep["locations"]["feldberg"]
+        self.assertEqual([d["date"] for d in loc["days"]], [FRI])
+        self.assertEqual(loc["days"][0]["status"], "VALID")
+        self.assertIn("packing", loc["days"][0]["assessment"])
+
+    def test_aliases_and_relative_dates(self):
+        rep = self.trip(place="Feldberg (Schwarzwald)", date="übermorgen", days=2)
+        self.assertEqual([d["date"] for d in rep["locations"]["feldberg"]["days"]], [SAT, SUN])
+        rep = self.trip(place="freiburg im breisgau", date="heute")
+        self.assertEqual(rep["locations"]["freiburg"]["days"][0]["date"], "2026-12-10")
+
+    def test_unknown_place_is_geocoded(self):
+        geo = lambda name: [{"name": "Schauinsland", "region": "Baden-Württemberg, Deutschland",
+                             "lat": 47.911, "lon": 7.898, "elevation": 1284}]
+        rep = self.trip(geo, place="Schauinsland")
+        loc = rep["locations"]["schauinsland"]
+        self.assertEqual(loc["lat"], 47.911)
+        self.assertIn("Baden-Württemberg", loc["name"])
+
+    def test_ambiguous_place_asks_instead_of_guessing(self):
+        geo = lambda name: [
+            {"name": "Felsberg", "region": "Hessen, Deutschland", "lat": 51.13, "lon": 9.42, "elevation": 180},
+            {"name": "Felsberg", "region": "Graubünden, Schweiz", "lat": 46.84, "lon": 9.47, "elevation": 580},
+        ]
+        rep = self.trip(geo, place="Felsberg")
+        self.assertEqual(rep["status"], "AMBIGUOUS")
+        self.assertEqual(rep["locations"], {})
+        self.assertEqual(len(rep["candidates"]), 2)
+        self.assertIn("--lat 51.13", weather.to_text(rep))
+
+    def test_coordinates_pick_the_place(self):
+        rep = self.trip(place="Felsberg", lat=49.72, lon=8.70, elevation=514)
+        loc = rep["locations"]["felsberg"]
+        self.assertEqual((loc["lat"], loc["lon"]), (49.72, 8.70))
+
+    def test_not_found_and_bad_dates(self):
+        self.assertEqual(self.trip(place="Nirgendwo")["status"], "NOT_FOUND")
+        self.assertEqual(self.trip(place="Feldberg", date="2026-12-01")["status"], "BAD_DATE")
+        self.assertEqual(self.trip(place="Feldberg", date="gestern")["status"], "BAD_DATE")
+        self.assertEqual(self.trip(place="Feldberg", date="2026-12-30")["status"], "TOO_FAR_AHEAD")
+
+    def test_geocoder_failure_is_not_found(self):
+        def broken(name):
+            raise RuntimeError("HTTP 503")
+        self.assertEqual(self.trip(broken, place="Schauinsland")["status"], "NOT_FOUND")
+
+    def test_packing_follows_worst_case(self):
+        cold = week(**{FRI: dict(temp=-1.0, apparent=-6.0, gust=70.0, prob=80, precip=0.5)})
+        rep = self.trip(place="Feldberg", om=cold)
+        packing = rep["locations"]["feldberg"]["days"][0]["assessment"]["packing"]
+        for item in ("Handschuhe", "winddichte Jacke", "Regenjacke und Regenhose", "Grödel oder Spikes (Glätte möglich)"):
+            self.assertIn(item, packing)
+        warm = week(**{FRI: dict(temp=16.0, apparent=15.0)})
+        mild = self.trip(place="Feldberg", om=warm, dwd=warm)
+        self.assertEqual(mild["locations"]["feldberg"]["days"][0]["assessment"]["packing"], [])
+
+    def test_missing_data_gives_no_packing_advice(self):
+        down = weather.trip_report(self.args(place="Feldberg"), NOW, lambda n: [], fetchers(None, None))
+        d = down["locations"]["feldberg"]["days"][0]
+        self.assertEqual(d["status"], "UNAVAILABLE")
+        self.assertEqual(d["assessment"]["packing"], [])
+        self.assertIn("keine Wetterdaten", weather.to_text(down))
+
+    def test_trip_output_is_json_serialisable(self):
+        json.dumps(self.trip(place="Feldberg", days=3), ensure_ascii=False)

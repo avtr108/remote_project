@@ -19,15 +19,18 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Berlin")
 LOCATIONS = {
     "freiburg": {"name": "Freiburg im Breisgau", "lat": 47.999, "lon": 7.842},
-    "feldberg": {"name": "Feldberg (Schwarzwald)", "lat": 47.873, "lon": 8.003},
+    "feldberg": {"name": "Feldberg (Schwarzwald)", "lat": 47.873, "lon": 8.003, "elevation": 1493},
 }
+ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg", "feldberg (schwarzwald)": "feldberg"}
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search?"
+MAX_TRIP_DAYS = 7  # Open-Meteo and MOSMIX are only useful about a week ahead
 SOURCES = ("open_meteo", "dwd")
 
 DAY_START, DAY_END = 8, 20  # local hours [8, 20): the window all day metrics use
@@ -74,8 +77,10 @@ def fetch_open_meteo(loc, start, end):
     params = {
         "latitude": loc["lat"], "longitude": loc["lon"], "hourly": ",".join(OPEN_METEO_FIELDS),
         "timezone": "Europe/Berlin", "timeformat": "unixtime", "wind_speed_unit": "kmh",
-        "forecast_days": max(2, min(16, (end - start).days + 2)),
+        "forecast_days": max(2, min(16, (end - datetime.now(TZ).date()).days + 2)),
     }
+    if loc.get("elevation") is not None:
+        params["elevation"] = loc["elevation"]  # downscale to the summit, not the grid cell
     data = http_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(params))
     hourly = data["hourly"]
     records = []
@@ -104,6 +109,38 @@ def fetch_dwd(loc, start, end):
 
 
 FETCHERS = {"open_meteo": fetch_open_meteo, "dwd": fetch_dwd}
+
+
+# --------------------------------------------------------------------------- places
+
+def geocode(name):
+    params = {"name": name, "count": 5, "language": "de", "format": "json"}
+    data = http_json(GEOCODE_URL + urllib.parse.urlencode(params))
+    out = []
+    for r in data.get("results") or []:
+        region = ", ".join(x for x in (r.get("admin1"), r.get("country")) if x)
+        out.append({"name": r["name"], "region": region, "lat": round(r["latitude"], 3),
+                    "lon": round(r["longitude"], 3), "elevation": r.get("elevation")})
+    return out
+
+
+def resolve_place(place, geocoder=geocode):
+    """Return (loc_key, loc, candidates). loc is None when the place is unknown or ambiguous."""
+    key = ALIASES.get(place.strip().lower(), place.strip().lower())
+    if key in LOCATIONS:
+        return key, LOCATIONS[key], []
+    try:
+        candidates = geocoder(place)
+    except Exception:  # noqa: BLE001 - reported as NOT_FOUND with the error
+        return None, None, []
+    if len(candidates) == 1:
+        c = candidates[0]
+        return slug(c["name"]), {**c, "name": f"{c['name']} ({c['region']})" if c["region"] else c["name"]}, candidates
+    return None, None, candidates
+
+
+def slug(text):
+    return "".join(ch if ch.isalnum() else "-" for ch in text.lower()).strip("-")[:40] or "place"
 
 
 # --------------------------------------------------------------------------- cache
@@ -297,34 +334,70 @@ def assess(loc_key, day):
     return out
 
 
+def packing(m):
+    """Deterministic packing hints from the worst case. Empty when data is missing."""
+    items = []
+    t = m["apparent_min"] if m["apparent_min"] is not None else m["tmin"]
+    gust = m["gust_max"] if m["gust_max"] is not None else m["wind_max"]
+    if t is not None:
+        if t <= 0:
+            items += ["warme Zwischenschicht", "Mütze", "Handschuhe"]
+        elif t <= 8:
+            items += ["warme Zwischenschicht", "Mütze"]
+    if gust is not None and gust >= 40:
+        items.append("winddichte Jacke")
+    if rain_protection(m):
+        items.append("Regenjacke und Regenhose")
+    if (m["snow_sum"] or 0) > 0 or (m["tmin"] is not None and m["tmin"] <= 1):
+        items.append("Grödel oder Spikes (Glätte möglich)")
+    return items
+
+
+def trip_assess(day):
+    m = day["worst_case"]
+    snow = m["snow_sum"]
+    return {"clothing": clothing(m), "rain_protection": rain_protection(m), "wind": wind_label(m),
+            "snow": "keine Daten" if snow is None else f"{snow} cm Neuschnee" if snow > 0 else "kein Neuschnee",
+            "packing": packing(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
+
+
 # --------------------------------------------------------------------------- report
 
-def target_days(mode, today):
+def target_days(mode, today, trip_date=None, trip_days=1):
     if mode == "daily":
         return [today]
+    if mode == "trip":
+        first = trip_date or today + timedelta(days=1)
+        return [first + timedelta(days=i) for i in range(trip_days)]
     friday = today + timedelta(days=4 - today.weekday())  # Sat/Sun: this weekend's Friday
     days = [friday + timedelta(days=i) for i in range(3)]
     return [d for d in days if d >= today]
 
 
-def build_report(mode="daily", now=None, cache_dir=None, fetchers=None):
+def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
+                 trip_date=None, trip_days=1):
+    """places: {key: loc} for mode "trip"; the fixed locations otherwise."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     fetchers = fetchers or FETCHERS
     today = now.astimezone(TZ).date()
-    days = target_days(mode, today)
+    days = target_days(mode, today, trip_date, trip_days)
     start, end = days[0], days[-1]
-    locs = ["freiburg"] if mode == "daily" else ["freiburg", "feldberg"]
+    if places is None:
+        places = {k: LOCATIONS[k] for k in (["freiburg"] if mode == "daily" else ["freiburg", "feldberg"])}
     report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin",
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
-    for key in locs:
-        loc = LOCATIONS[key]
+    if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
+        report["status"] = "TOO_FAR_AHEAD"
+        report["note"] = f"Vorhersage nur bis {MAX_TRIP_DAYS - 1} Tage im Voraus"
+        return report
+    for key, loc in places.items():
         data = {}
         for source in SOURCES:
             records, meta = get_source(key, loc, source, start, end, now, cache_dir, fetchers)
             data[source] = {"records": records, "meta": meta}
         reports = [day_report(d, data) for d in days]
         for rep in reports:
-            rep["assessment"] = assess(key, rep)
+            rep["assessment"] = trip_assess(rep) if mode == "trip" else assess(key, rep)
         report["locations"][key] = {
             "name": loc["name"], "lat": loc["lat"], "lon": loc["lon"],
             "sources": {s: data[s]["meta"] for s in SOURCES}, "days": reports,
@@ -333,6 +406,11 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None):
 
 
 def to_text(report):
+    if report.get("status") in ("AMBIGUOUS", "NOT_FOUND", "TOO_FAR_AHEAD", "BAD_DATE"):
+        lines = [f"{report['status']}: {report.get('note', '')}"]
+        for c in report.get("candidates", []):
+            lines.append(f"  {c['name']} ({c['region']}) --lat {c['lat']} --lon {c['lon']}")
+        return "\n".join(lines)
     lines = []
     for key, loc in report["locations"].items():
         lines.append(f"{loc['name']}")
@@ -347,21 +425,69 @@ def to_text(report):
             line = f"  {d['weekday']} {d['date']}: {temp}, Regen {rain}, Böen {gust} [{d['status']}]"
             if "mountain_biking" in a:
                 line += f", MTB {a['mountain_biking']['rating']}"
+            if a.get("packing"):
+                line += f"; einpacken: {', '.join(a['packing'])}"
             lines.append(line)
     return "\n".join(lines)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--mode", choices=("daily", "weekend"), default="daily")
+    ap.add_argument("--mode", choices=("daily", "weekend", "trip"), default="daily")
+    ap.add_argument("--place", help="trip: place name (Feldberg, Freiburg or any town or peak)")
+    ap.add_argument("--lat", type=float, help="trip: pick a place by coordinates (after AMBIGUOUS)")
+    ap.add_argument("--lon", type=float)
+    ap.add_argument("--elevation", type=float, help="trip: metres, for summits")
+    ap.add_argument("--date", help="trip: YYYY-MM-DD, heute/today or morgen/tomorrow (default: tomorrow)")
+    ap.add_argument("--days", type=int, default=1, help="trip: number of days from --date (1-3)")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
     ap.add_argument("--now", help="ISO timestamp (tests)")
     ap.add_argument("--cache-dir", default=str(Path(os.environ.get("HERMES_HOME", "/data/.hermes")) / "cache"))
     args = ap.parse_args(argv)
     now = datetime.fromisoformat(args.now) if args.now else None
-    report = build_report(args.mode, now, args.cache_dir)
+    if args.mode == "trip":
+        report = trip_report(args, now)
+    else:
+        report = build_report(args.mode, now, args.cache_dir)
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
+
+
+def parse_trip_date(text, today):
+    if not text or text.lower() in ("morgen", "tomorrow"):
+        return today + timedelta(days=1)
+    if text.lower() in ("heute", "today"):
+        return today
+    if text.lower() in ("übermorgen", "uebermorgen"):
+        return today + timedelta(days=2)
+    return date.fromisoformat(text)
+
+
+def trip_report(args, now=None, geocoder=geocode, fetchers=None):
+    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    today = now_utc.astimezone(TZ).date()
+    base = {"generated_at": now_utc.isoformat(), "mode": "trip", "locations": {}}
+    try:
+        trip_date = parse_trip_date(args.date, today)
+    except ValueError:
+        return {**base, "status": "BAD_DATE", "note": f"Datum nicht erkannt: {args.date}"}
+    if trip_date < today:
+        return {**base, "status": "BAD_DATE", "note": "Datum liegt in der Vergangenheit"}
+    if args.lat is not None and args.lon is not None:
+        name = args.place or f"{args.lat}, {args.lon}"
+        key, loc = slug(name), {"name": name, "lat": args.lat, "lon": args.lon, "elevation": args.elevation}
+    elif args.place:
+        key, loc, candidates = resolve_place(args.place, geocoder)
+        if loc is None:
+            status = "AMBIGUOUS" if candidates else "NOT_FOUND"
+            note = "Mehrere Orte passen, bitte einen wählen" if candidates else f"Ort nicht gefunden: {args.place}"
+            return {**base, "status": status, "note": note, "candidates": candidates}
+        if args.elevation is not None:
+            loc = {**loc, "elevation": args.elevation}
+    else:
+        return {**base, "status": "NOT_FOUND", "note": "--place oder --lat/--lon fehlt"}
+    days = max(1, min(3, args.days))
+    return build_report("trip", now, args.cache_dir, fetchers, {key: loc}, trip_date, days)
 
 
 if __name__ == "__main__":
