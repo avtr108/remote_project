@@ -18,11 +18,17 @@ Not saved: `lazy-packages`, logs, caches, `sessions` transcript files (large, re
 ## How often, how long
 Daily at 03:30 Europe/Berlin, after the 03:00-04:00 quiet window. Keep the newest backup of each of the last 7 days plus the newest of each of the last 4 ISO weeks (at most 11 copies, the newest is never deleted). Recovery point objective 24 h; recovery time target under 15 minutes by hand. Size: `tasks.db` is tiny; `state.db` size is **unverified** (check with `ls -l` before enabling; 11 copies must stay well under 20 % of the volume, the job should fail loudly when free space is below that).
 
-## Where (the PO decision that remains)
-A copy on the same volume protects against corruption, bad migrations and mistakes, **not** against losing the volume. Options:
-1. Railway volume backups (the API exposes backups and a schedule; whether the current plan includes them and what they cost is **unverified**). Recommended if available: no credentials, restore from the Railway UI. Needs PO approval (activates a possibly paid feature).
-2. Off-site export of the newest `backup-*` directory to storage the PO owns (needs a host allow-list and a credential via `request_credential`, so also an approval).
-3. On-volume only (this script alone): acceptable as a first step, state clearly that it is not a disaster backup.
+## Where: Railway volume backups are the better fit; the script is a complement
+Railway's own volume backups (docs: https://docs.railway.com/volumes/backups, read 2026-12-16):
+- Cover "all content stored in volumes", the docs name SQLite as an example, so `state.db`, `tasks.db`, memories and `jobs.json` are all in.
+- Schedules per volume, several at once: daily (every 24 h, kept 6 days), weekly (every 7 days, kept 27 days), monthly (every 30 days, kept 89 days). Manual backups possible; restore from the service's Backups tab (stages a new volume mount, you click Deploy; the old volume stays unmounted, not deleted).
+- Price: backups are incremental and copy-on-write; only data exclusive to a backup is billed, "at the same rate as volumes": USD 0.15 per GB per month (https://docs.railway.com/pricing/plans, Volume Storage). For a few MB of SQLite data this is cents per month. Exact amount depends on how much changes between snapshots (state.db growth); **unverified** until a schedule runs once.
+- Limits and caveats from the docs: manual backups are limited to 50 % of the volume size; backups can only be restored into the same project and environment; wiping the volume deletes its backups; the feature is described as still under development. Whether the current workspace plan (a personal workspace, plan not visible to me) may use scheduled backups is **unverified**; the docs state default schedules only for Pro and Enterprise databases and "everything else starts with no schedule".
+- Currently: no backups, no schedule (Railway read API, 2026-12-14).
+
+Recommendation (PO decides): enable a daily plus weekly Railway schedule on `hermes-agent-volume` (activates a metered feature, so it needs the PO's OK) and keep the script only for what Railway cannot do: a consistent, verified SQLite copy before risky operations (schema migration, manual restore drills) and a cheap `restore-check` that proves a copy opens and passes `integrity_check`. Railway snapshots are crash-consistent volume copies, not application-aware; SQLite in WAL mode normally recovers from that, but the script's online backup is the safer artifact for the task store. If the PO prefers zero extra cost, run the script daily on the volume and accept that it does not survive volume loss.
+
+Other options: off-site export of the newest `backup-*` directory to storage the PO owns (needs a host allow-list and a credential via `request_credential`, so also an approval).
 
 ## Tooling (this PR)
 `scripts/backup/sqlite_backup.py` (stdlib only): `backup`, `restore-check`, `restore --target <empty dir>`.

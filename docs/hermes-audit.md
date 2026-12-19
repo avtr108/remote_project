@@ -101,3 +101,15 @@ Railway variables: `ADMIN_PASSWORD`, `ADMIN_USERNAME`, `ANTHROPIC_API_KEY`, `HER
 ## 11. Could not verify (summary)
 
 Live `config.yaml` and `jobs.json`; which cron jobs exist and their schedules; actual token/cost history; context window and pricing entry of `claude-haiku-5-5`; acceptance of the model ID by the Anthropic API; data surviving a redeploy; Telegram allowlist; volume backups; which builder produced the running image; exact provider-timeout config key; whether cron `model` accepts the `model_aliases` names.
+
+## 12. Update 2026-12-16 (state after Phase 0 was written)
+
+Sections 2, 3 and 10 describe the 2026-12-11 state. What changed or was verified since:
+- **Model layer is now OpenRouter** (PR #4, deployed 2026-12-13 19:42 UTC): `model` openrouter `anthropic/claude-haiku-5.5`, delegation `anthropic/claude-sonnet-5.5`, aliases plus `direct-haiku` / `direct-sonnet` as rollback. `OPENROUTER_API_KEY` exists as a variable name. The Sonnet failover no longer exists; the chain is now `anthropic/claude-haiku-5-5` via the direct key (same model, no escalation). PO decision 2026-12-14: keep it.
+- Central model config `config/models.yaml` with CI drift check, cost report and OpenRouter smoke tests: see `docs/openrouter-integration.md`.
+- Weather script (PR #5): see `docs/weather-second-source.md`.
+- Railway volume has **no backups and no schedule**; see `docs/backup-design.md` (recommendation: Railway scheduled backups plus the tested script).
+- Deploy gating: `checkSuites` is still false; see `docs/deploy-gate.md` for what CI covers and why Railway's Wait for CI fits it.
+- Stage A baseline (read access to `state.db` / `jobs.json` approved, aggregates only): **still blocked**. Hermes has read-only aggregate endpoints (`/api/analytics/usage`, `/api/analytics/models`, no message content) but they sit behind the dashboard login and answered 401 from this session; no shell on the service is available to me. Unblocking needs either a credential supplied through the secure credential form for the dashboard host, or the PO running the two GETs and sharing the totals.
+- Open from the Phase 0 list: live `config.yaml` / `jobs.json` contents, Telegram allowlist, builder (RAILPACK vs Dockerfile) and redeploy persistence (persistence: Telegram stayed connected across the six deployments since 2026-11-09 although no Telegram token is among the Railway variable names, so its credential must come from the volume; strong indirect evidence that `/data` persists, files not inspected directly).
+
