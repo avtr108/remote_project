@@ -14,6 +14,7 @@ Personal Hermes Agent on Railway. Based on [arjunkomath/hermes-agent-railway-tem
 | Memory | Saves need approval (`memory.write_approval`); review with `/memory pending` |
 | Web search | Tavily; needs `TAVILY_API_KEY` in Railway variables |
 | Daily briefing | `skills/personal/daily-briefing`, set up with `/daily-briefing` (creates a cron job) |
+| Trip weather | `skills/personal/trip-weather`: ask "Feldberg morgen" or any place and day; `hermes-scripts/weather.py --mode trip` (Open-Meteo + DWD, geocoding for other places, asks when a name is ambiguous) |
 | Remembro helper | `skills/personal/remembro-helper`, snapshot of the Remembro project plus an idea inbox |
 
 On every boot `merge-config.py` merges the overlay into `/data/.hermes/config.yaml`. Git wins for the keys in the overlay. It never blocks startup, and writes `config.yaml.bak` before changing anything.
