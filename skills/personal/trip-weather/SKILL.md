@@ -30,7 +30,8 @@ The user names a place and a day, for example "Feldberg morgen", "Wetter Schauin
 ## Answer
 Short, in the user's language (default German), readable on a phone:
 1. **Ort, Wochentag Datum:** temperature range (`worst_case.tmin`..`tmax`), rain (`prob_max` % and `precip_sum` mm), wind and gusts (`gust_max` km/h, `assessment.wind`), snow (`assessment.snow`).
-2. **Einpacken:** the items in `assessment.packing`, plus `assessment.clothing`. Add only basics that do not depend on weather (water, snacks, phone charged); in winter add a headlamp because it gets dark around 16:30.
+2. **Einpacken:** the items in `assessment.packing`, plus `assessment.clothing`. Add only basics that do not depend on weather (water, snacks, phone charged). Never suggest Grödel, Spikes, crampons or a headlamp: the user does not use them (hikes, no ski tours).
+   If `assessment.ice_risk` is true, add one line "Achtung: Glätte möglich" outside the packing list.
 3. **Daten:** `status`, sources used, and `assessment.note` (path conditions and snow depth are not assessed).
 
 ## Rules
