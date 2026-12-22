@@ -55,6 +55,11 @@ fallback_providers:
   - provider: anthropic
     model: claude-haiku-5-5
 
+# Time zone for cron schedules, the session reset hour and "now" in prompts. IANA name, so
+# daylight saving is handled: a job at "30 7 * * *" runs at 07:30 Berlin all year. The
+# Dockerfile also sets HERMES_TIMEZONE (checked first; works around next_run_at drifting to UTC).
+timezone: Europe/Berlin
+
 # Session policy for the Telegram chat (PO decision 2026-12-14): a fresh session once a day and
 # after a quiet spell, and old sessions are archived (kept, hidden) after ~30 days. Default was
 # mode "none": one chat session that only compression ever shortens. On a reset Hermes first gives
@@ -65,7 +70,7 @@ fallback_providers:
 # auto_prune (deletion) stays off on purpose.
 session_reset:
   mode: both
-  at_hour: 4          # daily reset, in the Hermes time zone (HERMES_TIMEZONE or config timezone, else server time = UTC on Railway, i.e. 05:00 Berlin)
+  at_hour: 4          # daily reset at 04:00 Berlin (Hermes time zone, see "timezone" above)
   idle_minutes: 480   # new session after 8 h without a message
 sessions:
   auto_archive: true

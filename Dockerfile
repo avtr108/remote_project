@@ -11,7 +11,8 @@ ENV HERMES_HOME=/data/.hermes \
     HERMES_LAZY_INSTALL_TARGET=/data/.hermes/lazy-packages \
     HERMES_DASHBOARD=1 \
     HERMES_DASHBOARD_HOST=0.0.0.0 \
-    HERMES_GATEWAY_BOOTSTRAP_STATE=running
+    HERMES_GATEWAY_BOOTSTRAP_STATE=running \
+    HERMES_TIMEZONE=Europe/Berlin
 
 ENTRYPOINT ["/usr/local/bin/hermes-railway-entrypoint"]
 CMD ["gateway", "run"]
