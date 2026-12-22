@@ -348,9 +348,14 @@ def packing(m):
         items.append("winddichte Jacke")
     if rain_protection(m):
         items.append("Regenjacke und Regenhose")
-    if (m["snow_sum"] or 0) > 0 or (m["tmin"] is not None and m["tmin"] <= 1):
-        items.append("Grödel oder Spikes (Glätte möglich)")
     return items
+
+
+def ice_risk(m):
+    """True when snow or frost makes slippery paths likely; None without data."""
+    if m["snow_sum"] is None and m["tmin"] is None:
+        return None
+    return (m["snow_sum"] or 0) > 0 or (m["tmin"] is not None and m["tmin"] <= 1)
 
 
 def trip_assess(day):
@@ -358,7 +363,7 @@ def trip_assess(day):
     snow = m["snow_sum"]
     return {"clothing": clothing(m), "rain_protection": rain_protection(m), "wind": wind_label(m),
             "snow": "keine Daten" if snow is None else f"{snow} cm Neuschnee" if snow > 0 else "kein Neuschnee",
-            "packing": packing(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
+            "packing": packing(m), "ice_risk": ice_risk(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
 
 
 # --------------------------------------------------------------------------- report

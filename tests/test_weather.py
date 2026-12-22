@@ -217,8 +217,10 @@ class Trip(unittest.TestCase):
         cold = week(**{FRI: dict(temp=-1.0, apparent=-6.0, gust=70.0, prob=80, precip=0.5)})
         rep = self.trip(place="Feldberg", om=cold)
         packing = rep["locations"]["feldberg"]["days"][0]["assessment"]["packing"]
-        for item in ("Handschuhe", "winddichte Jacke", "Regenjacke und Regenhose", "Grödel oder Spikes (Glätte möglich)"):
+        for item in ("Handschuhe", "winddichte Jacke", "Regenjacke und Regenhose"):
             self.assertIn(item, packing)
+        self.assertFalse(any("Grödel" in i or "Spikes" in i or "Stirnlampe" in i for i in packing))
+        self.assertTrue(rep["locations"]["feldberg"]["days"][0]["assessment"]["ice_risk"])
         warm = week(**{FRI: dict(temp=16.0, apparent=15.0)})
         mild = self.trip(place="Feldberg", om=warm, dwd=warm)
         self.assertEqual(mild["locations"]["feldberg"]["days"][0]["assessment"]["packing"], [])
