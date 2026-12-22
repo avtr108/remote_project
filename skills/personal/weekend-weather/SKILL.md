@@ -16,7 +16,7 @@ metadata:
 
 ## Setup
 1. Check `cronjob` `list` first. If a job named `weekend-weather` exists, update it instead of creating a second one.
-2. Create the job: `action: create`, `name: weekend-weather`, `schedule` Thursday 17:00 Europe/Berlin (convert if the scheduler uses another zone; ask only if the user wants another time), `skills: ["weekend-weather"]`, `script: weather_weekend.py`, `attach_to_session: false`, a `prompt` "Run the weekend weather report", and no `deliver` so it goes to this chat.
+2. Create the job: `action: create`, `name: weekend-weather`, `schedule` `0 17 * * 4` (Berlin local time, Hermes runs in Europe/Berlin; ask only if the user wants another time), `model: {provider: openrouter, model: anthropic/claude-haiku-5.5}` (always pinned), `skills: ["weekend-weather"]`, `script: weather_weekend.py`, `attach_to_session: false`, a `prompt` "Run the weekend weather report", and no `deliver` so it goes to this chat.
 3. Confirm in one line: day, time, and how to stop it.
 
 ## Report
