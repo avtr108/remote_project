@@ -284,31 +284,42 @@ class Trip(unittest.TestCase):
 
 
 class HomeTown(unittest.TestCase):
-    """The town for today's briefing line: Freiburg unless the user switched to Nürnberg."""
+    """Freiburg is home; while travelling, today's briefing line follows the user's town."""
 
     def test_freiburg_by_default(self):
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.read_home(home), "freiburg")
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
             self.assertEqual(weather.run_home("status", NOW, home)["home"], "freiburg")
 
-    def test_switch_to_nuernberg_by_name(self):
+    def test_travel_to_nuernberg_then_koeln_then_home(self):
         with tempfile.TemporaryDirectory() as home:
             self.assertEqual(weather.run_home("Nürnberg", NOW, home)["home"], "nuernberg")
-            self.assertEqual(weather.read_home(home), "nuernberg")
+            key, loc = weather.read_home(home)
+            self.assertEqual((key, loc["lat"], loc["lon"]), ("nuernberg", 49.405, 11.121))
+            weather.run_home("Köln", NOW, home)
+            self.assertEqual(weather.read_home(home)[1]["lat"], 50.948)
             weather.run_home("freiburg", NOW, home)
-            self.assertEqual(weather.read_home(home), "freiburg")
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
 
-    def test_unknown_town_is_refused(self):
+    def test_any_town_by_name_or_coordinates(self):
+        one = lambda name: [{"name": "Hamburg", "region": "Hamburg, Deutschland", "lat": 53.551, "lon": 9.994}]
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.run_home("feldberg", NOW, home)["status"], "BAD_HOME")
-            self.assertEqual(weather.read_home(home), "freiburg")
+            self.assertEqual(weather.run_home("Hamburg", NOW, home, geocoder=one)["lat"], 53.551)
+            out = weather.run_home("Oma", NOW, home, lat=48.1, lon=11.6)
+            self.assertEqual((out["name"], weather.read_home(home)[1]["lon"]), ("Oma", 11.6))
+
+    def test_ambiguous_town_keeps_the_old_home(self):
+        two = lambda name: [{"name": "Neustadt", "region": r, "lat": 1.0, "lon": 2.0} for r in ("A", "B")]
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("Neustadt", NOW, home, geocoder=two)["status"], "AMBIGUOUS")
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
 
     def test_daily_report_uses_the_home_town_with_clothing(self):
-        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), switches={}, home_place="nuernberg")
-        self.assertEqual(rep["home"], "nuernberg")
-        self.assertEqual(list(rep["locations"]), ["nuernberg"])
-        loc = rep["locations"]["nuernberg"]
-        self.assertEqual((loc["lat"], loc["lon"]), (49.405, 11.121))
+        home = ("koeln", weather.LOCATIONS["koeln"])
+        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), switches={}, home=home)
+        self.assertEqual(rep["home"], "koeln")
+        loc = rep["locations"]["koeln"]
+        self.assertEqual((loc["lat"], loc["lon"]), (50.948, 6.924))
         self.assertIn("clothing", loc["days"][0]["assessment"])
 
 
