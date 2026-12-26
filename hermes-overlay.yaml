@@ -5,29 +5,31 @@
 # Model layer: OpenRouter (key: OPENROUTER_API_KEY in Railway variables). To switch models,
 # change only the IDs in this file. IDs verified against openrouter.ai/api/v1/models
 # (2026-12-13): Haiku 5.5 $0.10/$0.50 and Sonnet 5.5 $2/$10 per 1M tokens, 1M context, tools.
-# Haiku runs the main loop: every message, tool call and routine reasoning step.
+# Sonnet 5.6 (same price as Sonnet 5.5) runs on OpenRouter since the weekend job used it (2026-12-26).
+# Sonnet 5.6 runs the chat (PO decision 2026-12-26: worth the extra cost). Cron jobs stay on Haiku:
+# each job pins provider + model in jobs.json, so this change neither moves nor skips them.
 model:
   provider: openrouter
-  default: anthropic/claude-haiku-5.5
+  default: anthropic/claude-sonnet-5.6
 
 # Sonnet runs delegated subagents. Hermes decides on its own to delegate tasks that
 # need heavier reasoning, judgment or long-form writing (delegate_task).
 delegation:
   provider: openrouter
-  model: anthropic/claude-sonnet-5.5
+  model: anthropic/claude-sonnet-5.6
 
 # Shortcuts for switching the model inside a chat (session only): /model sonnet, /model haiku.
 # direct-* go straight to Anthropic (ANTHROPIC_API_KEY) and are the rollback path.
 model_aliases:
   sonnet:
     provider: openrouter
-    model: anthropic/claude-sonnet-5.5
+    model: anthropic/claude-sonnet-5.6
   haiku:
     provider: openrouter
     model: anthropic/claude-haiku-5.5
   direct-sonnet:
     provider: anthropic
-    model: claude-sonnet-5-5
+    model: claude-sonnet-5-6
   direct-haiku:
     provider: anthropic
     model: claude-haiku-5-5
@@ -50,10 +52,10 @@ web:
 # Failover chain, tried in order when the primary fails (rate limit, overload, connection or
 # auth errors). Entries need both provider and model. Same model via the direct Anthropic key,
 # so an OpenRouter outage does not stop Hermes and a failover never silently costs more.
-# Escalation to Sonnet is deliberate (/model sonnet or delegation), not a failover.
+# The chat already runs on Sonnet 5.6, so the failover is the same Sonnet via the direct key.
 fallback_providers:
   - provider: anthropic
-    model: claude-haiku-5-5
+    model: claude-sonnet-5-6
 
 # Time zone for cron schedules, the session reset hour and "now" in prompts. IANA name, so
 # daylight saving is handled: a job at "30 7 * * *" runs at 07:30 Berlin all year. The
