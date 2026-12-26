@@ -14,7 +14,7 @@ metadata:
 - The user runs `/daily-briefing` or asks for a morning briefing: run **Setup**.
 - A cron job loads this skill: run **Briefing**.
 - The user asks to pause, move or stop it: use the `cronjob` tool (`list`, then `update`, `pause` or `remove`).
-- The user says "Feldberg an", "Feldberg aus" or asks whether Feldberg is on: run **Feldberg switch**.
+- The user says "Feldberg an/aus", "Freiburg an/aus", names days off, or asks what is on: run **Place switch**.
 
 ## Setup
 1. Ask two things, one message: what time (default 07:30) and which time zone (default Europe/Berlin). The weather town is fixed: Freiburg im Breisgau, by coordinates.
@@ -22,14 +22,14 @@ metadata:
 3. Create the job: `action: create`, `name: daily-briefing`, `schedule` as a cron expression in Berlin local time (Hermes runs in Europe/Berlin, so `30 7 * * *` is 07:30 all year; never convert to UTC), `model: {provider: openrouter, model: anthropic/claude-haiku-5.5}` (always pinned: an unpinned job is skipped after any model change), `skills: ["daily-briefing"]`, `script: weather_daily.py`, `attach_to_session: false` (each briefing runs in its own fresh session and never piles up in the chat history), and a `prompt` that says "Run the daily briefing" plus the time zone. Omit `deliver` so it goes to this chat.
 4. Confirm in one line: time, time zone, town, and how to stop it ("say: stop the daily briefing").
 
-## Feldberg switch
-The user works irregular days, so Feldberg weather is not tied to weekdays: it is switched on and off from chat and stays on until switched off. Days off can be entered ahead.
-All with the terminal tool, `python3 $HERMES_HOME/scripts/weather.py --feldberg ...`:
-- "Feldberg an": `--feldberg on`. Reply "Feldberg an." and then, right away, the Feldberg weather for tomorrow and the day after from `report` in the JSON, in the same format as in the briefing. If both days are in `feldberg_skipped`, say from which day it starts instead. Switched on before the briefing at 07:30, it is already in today's briefing.
-- "Feldberg aus": `--feldberg off`. Days off stay stored.
-- Days off ("8. bis 10. Januar nicht", "ab 3. Januar"): `--feldberg skip --from YYYY-MM-DD --to YYYY-MM-DD`, once per range. "Ab 3. Januar" from today means: switch on and skip today until 2 January. Ask if the year or range is unclear.
-- "Feldberg-Pausen löschen": `--feldberg clear-skips`. "Ist Feldberg an?": `--feldberg status`.
-Confirm in one line from the JSON (state and the stored day-off ranges). Do not change the cron job for any of this.
+## Place switch
+The user works irregular days at Feldberg or in Freiburg, so this is not tied to weekdays. A place switched on adds its weather for tomorrow and the day after to every briefing until it is switched off. Days off can be entered ahead. Places: `feldberg`, `freiburg`.
+All with the terminal tool, `python3 $HERMES_HOME/scripts/weather.py --switch <place> <action>`:
+- "Feldberg an" / "Freiburg an": action `on`. Reply "Feldberg an." and then, right away, the weather for tomorrow and the day after from `report.switched.<place>`, in the same format as in the briefing. If both days are in `skipped`, say from which day it starts instead. Switched on before the briefing at 07:30, it is already in today's briefing.
+- "... aus": action `off`. Days off stay stored.
+- Days off ("8. bis 10. Januar kein Feldberg", "Feldberg ab 3. Januar"): action `skip --from YYYY-MM-DD --to YYYY-MM-DD`, once per range. "Ab 3. Januar" from today means: switch on and skip today until 2 January. Ask if the place, year or range is unclear.
+- "Pausen löschen": action `clear-skips`. "Was ist an?": action `status` for both places.
+Confirm in one line per place from the JSON (state and stored day-off ranges). Do not change the cron job for any of this.
 
 ## Briefing
 Keep it short enough to read on a phone lock screen, in the user's language (German or English, from memory; default German).
@@ -37,7 +37,7 @@ Keep it short enough to read on a phone lock screen, in the user's language (Ger
 1. **Heute / Today:** reminders and scheduled jobs due today (`cronjob` `list`), and dated items from memory. If nothing: "Nichts Festes heute."
 2. **Offen / Open:** at most 3 open items or follow-ups from memory, oldest first.
 3. **Wetter / Weather:** one line for Freiburg im Breisgau, today, from the weather JSON the cron script put into your context (high/low, rain, wind, clothing). Say the data status if it is not `VALID` (for example "nur eine Quelle"). If the JSON is missing or the day is `UNAVAILABLE`, write "Wetter nicht verfügbar". Never use web search for weather, never guess, and never use a Swiss or other "Freiburg".
-   If the JSON has `"feldberg": true`: add **Feldberg** with one line each for tomorrow and the day after (the `days` under `feldberg`; days off are left out, and if `feldberg` is true but no Feldberg location is in the JSON, skip the section) (weekday + date, temperature range, rain, gusts, snow), then "Einpacken:" with the items in `assessment.packing`, and "Achtung: Glätte möglich" when `assessment.ice_risk` is true. Never suggest Grödel, spikes or a headlamp.
+   Then, for each place under `switched` (Feldberg first): a heading with the place name and one line each for its `days` (weekday + date, temperature range, rain, gusts, snow), "Einpacken:" with the items in `assessment.packing`, and "Achtung: Glätte möglich" when `assessment.ice_risk` is true. Skip a place whose `days` is empty. Never suggest Grödel, spikes or a headlamp.
 4. Optional, one line: a useful nudge from memory (for example an upcoming trip or deadline). Skip if there is none.
 
 ## Rules
