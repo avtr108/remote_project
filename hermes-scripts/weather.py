@@ -41,6 +41,7 @@ STALE_AFTER_H = 3  # cached data older than this is reported as STALE
 CACHE_MAX_AGE_H = 24  # cached data older than this is not used at all
 HTTP_TIMEOUT = 15
 MAX_RETRIES = 2
+MAX_STATION_DROP_M = 300  # a DWD station this much lower than a mountain place is valley weather, not summit
 
 OPEN_METEO_FIELDS = {
     "temperature_2m": "temp", "apparent_temperature": "apparent", "precipitation_probability": "prob",
@@ -99,13 +100,23 @@ def fetch_dwd(loc, start, end):
         "last_date": (end + timedelta(days=1)).isoformat(), "tz": "Europe/Berlin", "units": "dwd",
     }
     data = http_json("https://api.brightsky.dev/weather?" + urllib.parse.urlencode(params))
+    sources = {s.get("id"): s for s in data.get("sources") or []}
     records = []
     for row in data["weather"]:
         rec = {"t": datetime.fromisoformat(row["timestamp"]).astimezone(TZ), "apparent": None, "snow": None, "code": None}
+        fallback = row.get("fallback_source_ids") or {}
         for api, key in BRIGHTSKY_FIELDS.items():
-            rec[key] = num(row.get(api))
+            source = sources.get(fallback.get(api, row.get("source_id")))
+            rec[key] = num(row.get(api)) if station_fits(loc, source) else None
         records.append(rec)
     return records
+
+
+def station_fits(loc, source):
+    """Bright Sky fills gaps from other stations. For a mountain place, drop values from a valley station."""
+    if "elevation" not in loc or not source or source.get("height") is None:
+        return True
+    return loc["elevation"] - source["height"] <= MAX_STATION_DROP_M
 
 
 FETCHERS = {"open_meteo": fetch_open_meteo, "dwd": fetch_dwd}

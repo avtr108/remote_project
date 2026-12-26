@@ -152,6 +152,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class DwdStations(unittest.TestCase):
+    def fetch(self, loc, rows, sources):
+        orig = weather.http_json
+        weather.http_json = lambda url, **kw: {"weather": rows, "sources": sources}
+        try:
+            return weather.fetch_dwd(loc, date(2026, 12, 26), date(2026, 12, 26))
+        finally:
+            weather.http_json = orig
+
+    SOURCES = [{"id": 1, "station_name": "FELDBERG/S.", "height": 1486},
+               {"id": 2, "station_name": "BUCHENBACH", "height": 445}]
+
+    def row(self, **over):
+        return {"timestamp": "2026-12-26T12:00:00+01:00", "source_id": 1, "temperature": -2.0,
+                "precipitation": 0.0, "precipitation_probability": 10, "wind_speed": 30.0,
+                "wind_gust_speed": 50.0, **over}
+
+    def test_feldberg_drops_values_filled_from_a_valley_station(self):
+        rec = self.fetch(weather.LOCATIONS["feldberg"], [self.row(fallback_source_ids={"wind_gust_speed": 2})], self.SOURCES)[0]
+        self.assertEqual(rec["temp"], -2.0)
+        self.assertIsNone(rec["gust"])
+
+    def test_feldberg_drops_a_valley_primary_station(self):
+        rec = self.fetch(weather.LOCATIONS["feldberg"], [self.row(source_id=2)], self.SOURCES)[0]
+        self.assertIsNone(rec["temp"])
+
+    def test_freiburg_keeps_any_station(self):
+        rec = self.fetch(weather.LOCATIONS["freiburg"], [self.row(source_id=2)], self.SOURCES)[0]
+        self.assertEqual(rec["temp"], -2.0)
+
+
 class Trip(unittest.TestCase):
     """mode "trip": one place, one to three days, for day trips like Feldberg tomorrow."""
 
