@@ -152,6 +152,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class DwdStations(unittest.TestCase):
+    def fetch(self, loc, rows, sources):
+        orig = weather.http_json
+        weather.http_json = lambda url, **kw: {"weather": rows, "sources": sources}
+        try:
+            return weather.fetch_dwd(loc, date(2026, 12, 26), date(2026, 12, 26))
+        finally:
+            weather.http_json = orig
+
+    SOURCES = [{"id": 1, "station_name": "FELDBERG/S.", "height": 1486},
+               {"id": 2, "station_name": "BUCHENBACH", "height": 445}]
+
+    def row(self, **over):
+        return {"timestamp": "2026-12-26T12:00:00+01:00", "source_id": 1, "temperature": -2.0,
+                "precipitation": 0.0, "precipitation_probability": 10, "wind_speed": 30.0,
+                "wind_gust_speed": 50.0, **over}
+
+    def test_feldberg_drops_values_filled_from_a_valley_station(self):
+        rec = self.fetch(weather.LOCATIONS["feldberg"], [self.row(fallback_source_ids={"wind_gust_speed": 2})], self.SOURCES)[0]
+        self.assertEqual(rec["temp"], -2.0)
+        self.assertIsNone(rec["gust"])
+
+    def test_feldberg_drops_a_valley_primary_station(self):
+        rec = self.fetch(weather.LOCATIONS["feldberg"], [self.row(source_id=2)], self.SOURCES)[0]
+        self.assertIsNone(rec["temp"])
+
+    def test_freiburg_keeps_any_station(self):
+        rec = self.fetch(weather.LOCATIONS["freiburg"], [self.row(source_id=2)], self.SOURCES)[0]
+        self.assertEqual(rec["temp"], -2.0)
+
+
 class Trip(unittest.TestCase):
     """mode "trip": one place, one to three days, for day trips like Feldberg tomorrow."""
 
@@ -250,6 +281,46 @@ class Trip(unittest.TestCase):
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], SUN)
         rep = self.trip(place="Feldberg", date="donnerstag")  # today is Thursday
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
+
+
+class HomeTown(unittest.TestCase):
+    """Freiburg is home; while travelling, today's briefing line follows the user's town."""
+
+    def test_freiburg_by_default(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
+            self.assertEqual(weather.run_home("status", NOW, home)["home"], "freiburg")
+
+    def test_travel_to_nuernberg_then_koeln_then_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("Nürnberg", NOW, home)["home"], "nuernberg")
+            key, loc = weather.read_home(home)
+            self.assertEqual((key, loc["lat"], loc["lon"]), ("nuernberg", 49.405, 11.121))
+            weather.run_home("Köln", NOW, home)
+            self.assertEqual(weather.read_home(home)[1]["lat"], 50.948)
+            weather.run_home("freiburg", NOW, home)
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
+
+    def test_any_town_by_name_or_coordinates(self):
+        one = lambda name: [{"name": "Hamburg", "region": "Hamburg, Deutschland", "lat": 53.551, "lon": 9.994}]
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("Hamburg", NOW, home, geocoder=one)["lat"], 53.551)
+            out = weather.run_home("Oma", NOW, home, lat=48.1, lon=11.6)
+            self.assertEqual((out["name"], weather.read_home(home)[1]["lon"]), ("Oma", 11.6))
+
+    def test_ambiguous_town_keeps_the_old_home(self):
+        two = lambda name: [{"name": "Neustadt", "region": r, "lat": 1.0, "lon": 2.0} for r in ("A", "B")]
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("Neustadt", NOW, home, geocoder=two)["status"], "AMBIGUOUS")
+            self.assertEqual(weather.read_home(home)[0], "freiburg")
+
+    def test_daily_report_uses_the_home_town_with_clothing(self):
+        home = ("koeln", weather.LOCATIONS["koeln"])
+        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), switches={}, home=home)
+        self.assertEqual(rep["home"], "koeln")
+        loc = rep["locations"]["koeln"]
+        self.assertEqual((loc["lat"], loc["lon"]), (50.948, 6.924))
+        self.assertIn("clothing", loc["days"][0]["assessment"])
 
 
 class PlaceSwitch(unittest.TestCase):

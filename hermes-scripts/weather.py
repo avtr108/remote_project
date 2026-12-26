@@ -27,8 +27,13 @@ TZ = ZoneInfo("Europe/Berlin")
 LOCATIONS = {
     "freiburg": {"name": "Freiburg im Breisgau", "lat": 47.996, "lon": 7.857},
     "feldberg": {"name": "Feldberg (Schwarzwald)", "lat": 47.873, "lon": 8.003, "elevation": 1493},
+    "nuernberg": {"name": "Nürnberg", "lat": 49.405, "lon": 11.121},
+    "koeln": {"name": "Köln", "lat": 50.948, "lon": 6.924},
 }
-ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg", "feldberg (schwarzwald)": "feldberg"}
+ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg", "feldberg (schwarzwald)": "feldberg",
+           "nürnberg": "nuernberg", "nurnberg": "nuernberg", "nuremberg": "nuernberg",
+           "köln": "koeln", "koln": "koeln", "cologne": "koeln"}
+DEFAULT_HOME = "freiburg"  # the user's home; while travelling, the daily briefing shows another town
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search?"
 MAX_TRIP_DAYS = 7  # Open-Meteo and MOSMIX are only useful about a week ahead
 SOURCES = ("open_meteo", "dwd")
@@ -41,6 +46,7 @@ STALE_AFTER_H = 3  # cached data older than this is reported as STALE
 CACHE_MAX_AGE_H = 24  # cached data older than this is not used at all
 HTTP_TIMEOUT = 15
 MAX_RETRIES = 2
+MAX_STATION_DROP_M = 300  # a DWD station this much lower than a mountain place is valley weather, not summit
 
 OPEN_METEO_FIELDS = {
     "temperature_2m": "temp", "apparent_temperature": "apparent", "precipitation_probability": "prob",
@@ -99,13 +105,23 @@ def fetch_dwd(loc, start, end):
         "last_date": (end + timedelta(days=1)).isoformat(), "tz": "Europe/Berlin", "units": "dwd",
     }
     data = http_json("https://api.brightsky.dev/weather?" + urllib.parse.urlencode(params))
+    sources = {s.get("id"): s for s in data.get("sources") or []}
     records = []
     for row in data["weather"]:
         rec = {"t": datetime.fromisoformat(row["timestamp"]).astimezone(TZ), "apparent": None, "snow": None, "code": None}
+        fallback = row.get("fallback_source_ids") or {}
         for api, key in BRIGHTSKY_FIELDS.items():
-            rec[key] = num(row.get(api))
+            source = sources.get(fallback.get(api, row.get("source_id")))
+            rec[key] = num(row.get(api)) if station_fits(loc, source) else None
         records.append(rec)
     return records
+
+
+def station_fits(loc, source):
+    """Bright Sky fills gaps from other stations. For a mountain place, drop values from a valley station."""
+    if "elevation" not in loc or not source or source.get("height") is None:
+        return True
+    return loc["elevation"] - source["height"] <= MAX_STATION_DROP_M
 
 
 FETCHERS = {"open_meteo": fetch_open_meteo, "dwd": fetch_dwd}
@@ -323,7 +339,7 @@ def mtb_rating(day):
 
 def assess(loc_key, day):
     m = day["worst_case"]
-    if loc_key == "freiburg":
+    if "elevation" not in LOCATIONS.get(loc_key, {}):  # towns: clothing; mountains: snow
         out = {"clothing": clothing(m), "rain_protection": rain_protection(m), "wind": wind_label(m)}
     else:
         snow = m["snow_sum"]
@@ -394,6 +410,29 @@ def read_switches(home=None):
     return {p: read_switch(p, home) for p in SWITCH_PLACES}
 
 
+def home_flag(home=None):
+    return switch_flag("home", home)
+
+
+def read_home(home=None):
+    """(key, loc) of the town for today's briefing line; a missing or broken file means Freiburg."""
+    try:
+        data = json.loads(home_flag(home).read_text())
+        loc = data["loc"]
+        return data["place"], {"name": str(loc["name"]), "lat": float(loc["lat"]), "lon": float(loc["lon"])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return DEFAULT_HOME, LOCATIONS[DEFAULT_HOME]
+
+
+def set_home(key, loc, now=None, home=None):
+    path = home_flag(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = (now or datetime.now(timezone.utc)).astimezone(TZ)
+    loc = {"name": loc["name"], "lat": loc["lat"], "lon": loc["lon"]}
+    path.write_text(json.dumps({"place": key, "loc": loc, "changed_at": now.isoformat()}, ensure_ascii=False))
+    return {"home": key, **loc, "changed_at": now.isoformat()}
+
+
 def skipped(day, skip):
     return any(date.fromisoformat(a) <= day <= date.fromisoformat(b) for a, b in skip)
 
@@ -448,7 +487,7 @@ def place_entry(loc, data, day_reports):
 
 
 def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
-                 trip_date=None, trip_days=1, switches=None):
+                 trip_date=None, trip_days=1, switches=None, home=None):
     """places: {key: loc} for mode "trip"; the fixed locations otherwise.
     switches: {place: {"on", "skip"}}, daily mode only; adds report["switched"]."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -466,11 +505,15 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
     start = days[0]
     end = max([days[-1]] + [d for ds in switch_days.values() for d in ds])
     if places is None:
-        keys = ["freiburg"] if mode == "daily" else ["freiburg", "feldberg"]
-        places = {k: LOCATIONS[k] for k in keys}
+        if mode == "daily":
+            key, loc = home or (DEFAULT_HOME, LOCATIONS[DEFAULT_HOME])
+            places = {key: loc}
+        else:
+            places = {k: LOCATIONS[k] for k in ("freiburg", "feldberg")}
     report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin",
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
     if mode == "daily":
+        report["home"] = next(iter(places))
         report["switches"] = {p: bool(st.get("on")) for p, st in (switches or {}).items()}
         report["switched"] = {}
     if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
@@ -537,6 +580,9 @@ def main(argv=None):
     ap.add_argument("--switch", nargs=2, metavar=("PLACE", "ACTION"),
                     help=f"PLACE {'|'.join(SWITCH_PLACES)}, ACTION on|off|status|skip|clear-skips: "
                          "weather for tomorrow and the day after in every daily briefing; skip takes --from/--to")
+    ap.add_argument("--home", metavar="PLACE",
+                    help="town for today's weather in the daily briefing (any town, --lat/--lon to pick one), "
+                         "'freiburg' to go back home, 'status' to show it")
     ap.add_argument("--from", dest="date_from", help="skip: first day off, YYYY-MM-DD")
     ap.add_argument("--to", dest="date_to", help="skip: last day off, YYYY-MM-DD (default: --from)")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
@@ -547,13 +593,29 @@ def main(argv=None):
     if args.switch:
         print(json.dumps(run_switch(args, now), ensure_ascii=False))
         return 0
+    if args.home:
+        print(json.dumps(run_home(args.home, now, lat=args.lat, lon=args.lon), ensure_ascii=False))
+        return 0
     if args.mode == "trip":
         report = trip_report(args, now)
     else:
-        report = build_report(args.mode, now, args.cache_dir, switches=read_switches())
+        report = build_report(args.mode, now, args.cache_dir, switches=read_switches(), home=read_home())
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
 
+
+def run_home(place, now=None, home=None, lat=None, lon=None, geocoder=geocode):
+    if place.strip().lower() == "status":
+        key, loc = read_home(home)
+        return {"home": key, **loc}
+    if lat is not None and lon is not None:
+        return set_home(slug(place), {"name": place, "lat": lat, "lon": lon}, now, home)
+    key, loc, candidates = resolve_place(place, geocoder)
+    if loc is None:
+        status = "AMBIGUOUS" if candidates else "NOT_FOUND"
+        note = "Mehrere Orte passen, bitte einen wählen" if candidates else f"Ort nicht gefunden: {place}"
+        return {"status": status, "note": note, "candidates": candidates}
+    return set_home(key, loc, now, home)
 
 def run_switch(args, now=None):
     place, action = args.switch[0].lower(), args.switch[1].lower()
