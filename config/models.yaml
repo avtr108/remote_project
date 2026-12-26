@@ -9,18 +9,18 @@ provider: openrouter
 key_env: OPENROUTER_API_KEY          # name only, the value lives in Railway variables
 
 tiers:
-  default:        # main loop, simple summaries, daily briefing
-    id: anthropic/claude-haiku-5.5   # live since 2026-12-13
-    price_in: 0.10
-    price_out: 0.50
+  default:        # chat main loop (PO decision 2026-12-26: Sonnet for chat, Haiku for cron)
+    id: anthropic/claude-sonnet-5.6  # live since PR #18; was anthropic/claude-haiku-5.5
+    price_in: 2.00
+    price_out: 10.00
     context: 1000000
-  lightweight:    # candidate for classification / formatting; same as default until a Stage B test passes
+  lightweight:    # cron jobs (pinned per job in jobs.json): daily briefing, Flat Cleaning reminder
     id: anthropic/claude-haiku-5.5
     price_in: 0.10
     price_out: 0.50
     context: 1000000
-  reasoning:      # deliberate escalation only (conflicting sources, complex research)
-    id: anthropic/claude-sonnet-5.5  # live as delegation model
+  reasoning:      # delegated subagents; same model as the chat for now
+    id: anthropic/claude-sonnet-5.6
     price_in: 2.00
     price_out: 10.00
     context: 1000000
@@ -34,8 +34,8 @@ candidates:
 
 # Direct Anthropic route, used only as the rollback path (aliases direct-haiku / direct-sonnet).
 direct_anthropic:
-  default: claude-haiku-5-5
-  reasoning: claude-sonnet-5-5
+  default: claude-sonnet-5-6
+  reasoning: claude-sonnet-5-6
 
 # Failover policy. Live today: same model via the direct Anthropic key. Never a costlier model.
 fallback:
@@ -49,9 +49,10 @@ limits:
   timeout_seconds: 60      # per request
   max_turns_cron: 20       # target for agent.max_turns on cron runs (Hermes default 500)
 
-# Budget for USD 10 credit lasting 3-6 months => USD 1.7 to 3.3 per month. Use the middle.
+# Budget: was USD 2.50 for Haiku only. With Sonnet in the chat (20x Haiku per token) the PO accepted
+# higher costs (2026-12-26, estimate USD 10-15 per month); the cap is the validator's maximum.
 budget:
-  monthly_usd: 2.50
+  monthly_usd: 10.00
   warn_ratio: 0.70
   hard_stop_ratio: 1.00
   per_job_monthly_usd:     # key = cron job id (session ids are cron_<job id>_<timestamp>); "default" for the rest

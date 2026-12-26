@@ -6,9 +6,10 @@ Personal Hermes Agent on Railway. Based on [arjunkomath/hermes-agent-railway-tem
 
 | Role | Model |
 |---|---|
-| Main loop: tool calls, routine reasoning | `anthropic/claude-haiku-5.5` via OpenRouter |
-| Delegated subagents: heavy reasoning, writing | `anthropic/claude-sonnet-5.5` via OpenRouter |
-| Switch in chat | `/model sonnet`, `/model haiku`; rollback to direct Anthropic: `/model direct-haiku` |
+| Chat main loop: tool calls, reasoning | `anthropic/claude-sonnet-5.6` via OpenRouter |
+| Cron jobs (pinned per job) | `anthropic/claude-haiku-5.5` via OpenRouter |
+| Delegated subagents | `anthropic/claude-sonnet-5.6` via OpenRouter |
+| Switch in chat | `/model sonnet`, `/model haiku`; rollback to direct Anthropic: `/model direct-sonnet` |
 | Interview skill | `skills/personal/onboarding-interview`, run with `/onboarding-interview` |
 | Failover | Haiku via the direct Anthropic key (cross-provider, same price class); no automatic step up to Sonnet |
 | Memory | Saves need approval (`memory.write_approval`); review with `/memory pending` |

@@ -96,7 +96,8 @@ def overlay_drift(cfg, overlay):
     for e in chain:
         if e.get("provider") == "anthropic" and e.get("model") != direct:
             drift.append(f"overlay fallback {e.get('model')!r} is not the direct default {direct!r}")
-        if e.get("model") == (cfg.get("direct_anthropic") or {}).get("reasoning"):
+        reasoning = (cfg.get("direct_anthropic") or {}).get("reasoning")
+        if e.get("model") == reasoning and reasoning != direct:
             drift.append("overlay fallback escalates to the reasoning model")
     return drift
 
