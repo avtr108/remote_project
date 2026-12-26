@@ -49,10 +49,10 @@ limits:
   timeout_seconds: 60      # per request
   max_turns_cron: 20       # target for agent.max_turns on cron runs (Hermes default 500)
 
-# Budget: was USD 2.50 for Haiku only. With Sonnet in the chat (20x Haiku per token) the PO accepted
-# higher costs (2026-12-26, estimate USD 10-15 per month); the cap is the validator's maximum.
+# Budget: was USD 2.50 for Haiku only. With Sonnet in the chat (20x Haiku per token) the PO set
+# USD 3.00 per month (2026-12-26).
 budget:
-  monthly_usd: 10.00
+  monthly_usd: 3.00
   warn_ratio: 0.70
   hard_stop_ratio: 1.00
   per_job_monthly_usd:     # key = cron job id (session ids are cron_<job id>_<timestamp>); "default" for the rest
