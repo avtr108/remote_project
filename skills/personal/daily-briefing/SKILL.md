@@ -1,6 +1,6 @@
 ---
 name: daily-briefing
-description: Send a short morning briefing on Telegram (today's reminders and open items from memory, weather for the user's home base). Set it up once with /daily-briefing; a cron job then runs it every morning.
+description: Send a short morning briefing on Telegram (reminders for today and tomorrow, Flat Cleaning Wednesday to Sunday, weather for Freiburg plus switched-on work places). Set it up once with /daily-briefing; a cron job then runs it every morning.
 version: 1.0.0
 metadata:
   hermes:
@@ -32,13 +32,15 @@ All with the terminal tool, `python3 $HERMES_HOME/scripts/weather.py --switch <p
 Confirm in one line per place from the JSON (state and stored day-off ranges). Do not change the cron job for any of this.
 
 ## Briefing
-Keep it short enough to read on a phone lock screen, in the user's language (German or English, from memory; default German).
+Keep it short enough to read on a phone lock screen, in the user's language (German or English, from memory; default German). The user's choice (2026-12-26): weather and the reminders they need, nothing else.
 
-1. **Heute / Today:** reminders and scheduled jobs due today (`cronjob` `list`), and dated items from memory. If nothing: "Nichts Festes heute."
-2. **Offen / Open:** at most 3 open items or follow-ups from memory, oldest first.
-3. **Wetter / Weather:** one line for Freiburg im Breisgau, today, from the weather JSON the cron script put into your context (high/low, rain, wind, clothing). Say the data status if it is not `VALID` (for example "nur eine Quelle"). If the JSON is missing or the day is `UNAVAILABLE`, write "Wetter nicht verfügbar". Never use web search for weather, never guess, and never use a Swiss or other "Freiburg".
+1. **Heute:** reminders and scheduled jobs due today (`cronjob` `list`), and dated items from memory. If nothing: "Nichts Festes heute."
+2. **Morgen:** reminders, jobs and dated items due tomorrow, so the user can prepare. Leave the section out if there are none.
+3. **Flat Cleaning:** Wednesday to Sunday only (use the weekday of today's Freiburg day in the weather JSON), one line: "Flat Cleaning diese Woche noch erledigen." Leave it out Monday and Tuesday.
+4. **Wetter:** one line for Freiburg im Breisgau, today, from the weather JSON the cron script put into your context (high/low, rain, wind, clothing). Say the data status if it is not `VALID` (for example "nur eine Quelle"). If the JSON is missing or the day is `UNAVAILABLE`, write "Wetter nicht verfügbar". Never use web search for weather, never guess, and never use a Swiss or other "Freiburg".
    Then, for each place under `switched` (Feldberg first): a heading with the place name and one line each for its `days` (weekday + date, temperature range, rain, gusts, snow), "Einpacken:" with the items in `assessment.packing`, and "Achtung: Glätte möglich" when `assessment.ice_risk` is true. Skip a place whose `days` is empty. Never suggest Grödel, spikes or a headlamp.
-4. Optional, one line: a useful nudge from memory (for example an upcoming trip or deadline). Skip if there is none.
+
+No open-items list and no extra nudges.
 
 ## Rules
 - No calendar or email is connected. Do not claim to know appointments that are not in memory or reminders.
