@@ -276,13 +276,16 @@ class FeldbergSwitch(unittest.TestCase):
             path.write_text("not json")
             self.assertFalse(weather.feldberg_on(home))
 
-    def test_on_adds_feldberg_today_and_tomorrow_with_packing(self):
+    def test_on_adds_feldberg_tomorrow_and_day_after_with_packing(self):
         rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), feldberg=True)
         self.assertEqual(list(rep["locations"]), ["freiburg", "feldberg"])
         fb = rep["locations"]["feldberg"]
-        self.assertEqual([d["date"] for d in fb["days"]], ["2026-12-10", FRI])
+        self.assertEqual([d["date"] for d in fb["days"]], [FRI, SAT])  # NOW is Thursday
+        self.assertEqual(fb["days"][0]["status"], "VALID")
         self.assertIn("packing", fb["days"][1]["assessment"])
-        self.assertIn("clothing", rep["locations"]["freiburg"]["days"][0]["assessment"])
+        fr = rep["locations"]["freiburg"]["days"]
+        self.assertEqual([d["date"] for d in fr], ["2026-12-10"])
+        self.assertIn("clothing", fr[0]["assessment"])
 
     def test_switch_does_not_change_weekend_report(self):
         rep = weather.build_report("weekend", NOW, None, fetchers(week(), week()), feldberg=True)
@@ -298,11 +301,21 @@ class FeldbergSwitch(unittest.TestCase):
             os.environ["HERMES_HOME"] = home
             try:
                 buf = io.StringIO()
-                with contextlib.redirect_stdout(buf):
-                    weather.main(["--feldberg", "on"])
-                    weather.main(["--feldberg", "status"])
+                orig = weather.FETCHERS
+                weather.FETCHERS = fetchers(week(), week())
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        weather.main(["--feldberg", "on", "--now", NOW.isoformat(), "--cache-dir", home])
+                        weather.main(["--feldberg", "status"])
+                        weather.main(["--feldberg", "off"])
+                finally:
+                    weather.FETCHERS = orig
                 lines = [json.loads(line) for line in buf.getvalue().splitlines()]
-                self.assertEqual([x["feldberg"] for x in lines], ["on", "on"])
+                self.assertEqual([x["feldberg"] for x in lines], ["on", "on", "off"])
+                on = lines[0]["report"]["locations"]
+                self.assertEqual(list(on), ["feldberg"])
+                self.assertEqual([d["date"] for d in on["feldberg"]["days"]], [FRI, SAT])
+                self.assertNotIn("report", lines[2])
             finally:
                 if old is None:
                     os.environ.pop("HERMES_HOME")

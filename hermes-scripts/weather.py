@@ -389,9 +389,12 @@ def set_feldberg(on, now=None, home=None):
     return {"feldberg": "on" if on else "off", "changed_at": now.isoformat()}
 
 
-def target_days(mode, today, trip_date=None, trip_days=1, feldberg=False):
+FELDBERG_DAYS = (1, 2)  # daily briefing while switched on: tomorrow and the day after
+
+
+def target_days(mode, today, trip_date=None, trip_days=1):
     if mode == "daily":
-        return [today, today + timedelta(days=1)] if feldberg else [today]
+        return [today]
     if mode == "trip":
         first = trip_date or today + timedelta(days=1)
         return [first + timedelta(days=i) for i in range(trip_days)]
@@ -407,8 +410,9 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
     fetchers = fetchers or FETCHERS
     today = now.astimezone(TZ).date()
     feldberg = feldberg and mode == "daily"
-    days = target_days(mode, today, trip_date, trip_days, feldberg)
-    start, end = days[0], days[-1]
+    days = target_days(mode, today, trip_date, trip_days)
+    days_for = {"feldberg": [today + timedelta(days=n) for n in FELDBERG_DAYS]} if feldberg else {}
+    start, end = days[0], max([days[-1]] + [d for ds in days_for.values() for d in ds])
     if places is None:
         keys = ["freiburg", "feldberg"] if mode != "daily" or feldberg else ["freiburg"]
         places = {k: LOCATIONS[k] for k in keys}
@@ -423,7 +427,7 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
         for source in SOURCES:
             records, meta = get_source(key, loc, source, start, end, now, cache_dir, fetchers)
             data[source] = {"records": records, "meta": meta}
-        reports = [day_report(d, data) for d in days]
+        reports = [day_report(d, data) for d in days_for.get(key, days)]
         for rep in reports:
             trip_like = mode == "trip" or (mode == "daily" and key == "feldberg")
             rep["assessment"] = trip_assess(rep) if trip_like else assess(key, rep)
@@ -479,6 +483,9 @@ def main(argv=None):
     if args.feldberg:
         out = ({"feldberg": "on" if feldberg_on() else "off"} if args.feldberg == "status"
                else set_feldberg(args.feldberg == "on", now))
+        if args.feldberg == "on":  # answer the switch with tomorrow and the day after right away
+            rep = build_report("daily", now, args.cache_dir, feldberg=True)
+            out["report"] = {**rep, "locations": {"feldberg": rep["locations"]["feldberg"]}}
         print(json.dumps(out, ensure_ascii=False))
         return 0
     if args.mode == "trip":

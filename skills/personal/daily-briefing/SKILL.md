@@ -23,9 +23,10 @@ metadata:
 4. Confirm in one line: time, time zone, town, and how to stop it ("say: stop the daily briefing").
 
 ## Feldberg switch
-The user works irregular days, so Feldberg weather is not tied to weekdays: it is switched on and off from chat and stays that way until switched again.
+The user works irregular days, so Feldberg weather is not tied to weekdays: it is switched on and off from chat and stays on until switched off.
 1. Run with the terminal tool: `python3 $HERMES_HOME/scripts/weather.py --feldberg on` (or `off`, or `status` to ask).
-2. Confirm in one line from the JSON: "Feldberg im Briefing: an" or "aus". Do not change the cron job for this.
+2. On `on`: reply "Feldberg an." and then, right away, the Feldberg weather for tomorrow and the day after from `report` in the JSON, in the same format as in the briefing. From then on every briefing has it (switched on before the briefing at 07:30, it is already in today's briefing).
+3. On `off` or `status`: confirm in one line ("Feldberg aus." / "Feldberg ist an."). Do not change the cron job for this.
 
 ## Briefing
 Keep it short enough to read on a phone lock screen, in the user's language (German or English, from memory; default German).
@@ -33,7 +34,7 @@ Keep it short enough to read on a phone lock screen, in the user's language (Ger
 1. **Heute / Today:** reminders and scheduled jobs due today (`cronjob` `list`), and dated items from memory. If nothing: "Nichts Festes heute."
 2. **Offen / Open:** at most 3 open items or follow-ups from memory, oldest first.
 3. **Wetter / Weather:** one line for Freiburg im Breisgau, today, from the weather JSON the cron script put into your context (high/low, rain, wind, clothing). Say the data status if it is not `VALID` (for example "nur eine Quelle"). If the JSON is missing or the day is `UNAVAILABLE`, write "Wetter nicht verfügbar". Never use web search for weather, never guess, and never use a Swiss or other "Freiburg".
-   If the JSON has `"feldberg": true`: add **Feldberg** with one line each for today and tomorrow (weekday + date, temperature range, rain, gusts, snow), then "Einpacken:" with the items in `assessment.packing`, and "Achtung: Glätte möglich" when `assessment.ice_risk` is true. Never suggest Grödel, spikes or a headlamp.
+   If the JSON has `"feldberg": true`: add **Feldberg** with one line each for tomorrow and the day after (the `days` under `feldberg`) (weekday + date, temperature range, rain, gusts, snow), then "Einpacken:" with the items in `assessment.packing`, and "Achtung: Glätte möglich" when `assessment.ice_risk` is true. Never suggest Grödel, spikes or a headlamp.
 4. Optional, one line: a useful nudge from memory (for example an upcoming trip or deadline). Skip if there is none.
 
 ## Rules
