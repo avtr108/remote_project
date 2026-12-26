@@ -368,9 +368,30 @@ def trip_assess(day):
 
 # --------------------------------------------------------------------------- report
 
-def target_days(mode, today, trip_date=None, trip_days=1):
+# --------------------------------------------------------------------------- Feldberg switch
+
+def feldberg_flag(home=None):
+    return Path(home or os.environ.get("HERMES_HOME", "/data/.hermes")) / "state" / "weather-feldberg.json"
+
+
+def feldberg_on(home=None):
+    try:
+        return bool(json.loads(feldberg_flag(home).read_text()).get("on"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def set_feldberg(on, now=None, home=None):
+    path = feldberg_flag(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = (now or datetime.now(timezone.utc)).astimezone(TZ)
+    path.write_text(json.dumps({"on": bool(on), "changed_at": now.isoformat()}))
+    return {"feldberg": "on" if on else "off", "changed_at": now.isoformat()}
+
+
+def target_days(mode, today, trip_date=None, trip_days=1, feldberg=False):
     if mode == "daily":
-        return [today]
+        return [today, today + timedelta(days=1)] if feldberg else [today]
     if mode == "trip":
         first = trip_date or today + timedelta(days=1)
         return [first + timedelta(days=i) for i in range(trip_days)]
@@ -380,16 +401,18 @@ def target_days(mode, today, trip_date=None, trip_days=1):
 
 
 def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
-                 trip_date=None, trip_days=1):
+                 trip_date=None, trip_days=1, feldberg=False):
     """places: {key: loc} for mode "trip"; the fixed locations otherwise."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     fetchers = fetchers or FETCHERS
     today = now.astimezone(TZ).date()
-    days = target_days(mode, today, trip_date, trip_days)
+    feldberg = feldberg and mode == "daily"
+    days = target_days(mode, today, trip_date, trip_days, feldberg)
     start, end = days[0], days[-1]
     if places is None:
-        places = {k: LOCATIONS[k] for k in (["freiburg"] if mode == "daily" else ["freiburg", "feldberg"])}
-    report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin",
+        keys = ["freiburg", "feldberg"] if mode != "daily" or feldberg else ["freiburg"]
+        places = {k: LOCATIONS[k] for k in keys}
+    report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin", "feldberg": feldberg,
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
     if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
         report["status"] = "TOO_FAR_AHEAD"
@@ -402,7 +425,8 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
             data[source] = {"records": records, "meta": meta}
         reports = [day_report(d, data) for d in days]
         for rep in reports:
-            rep["assessment"] = trip_assess(rep) if mode == "trip" else assess(key, rep)
+            trip_like = mode == "trip" or (mode == "daily" and key == "feldberg")
+            rep["assessment"] = trip_assess(rep) if trip_like else assess(key, rep)
         report["locations"][key] = {
             "name": loc["name"], "lat": loc["lat"], "lon": loc["lon"],
             "sources": {s: data[s]["meta"] for s in SOURCES}, "days": reports,
@@ -445,15 +469,22 @@ def main(argv=None):
     ap.add_argument("--elevation", type=float, help="trip: metres, for summits")
     ap.add_argument("--date", help="trip: YYYY-MM-DD, heute/today or morgen/tomorrow (default: tomorrow)")
     ap.add_argument("--days", type=int, default=1, help="trip: number of days from --date (1-3)")
+    ap.add_argument("--feldberg", choices=("on", "off", "status"),
+                    help="switch Feldberg (today + tomorrow) in the daily report on or off; no report is built")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
     ap.add_argument("--now", help="ISO timestamp (tests)")
     ap.add_argument("--cache-dir", default=str(Path(os.environ.get("HERMES_HOME", "/data/.hermes")) / "cache"))
     args = ap.parse_args(argv)
     now = datetime.fromisoformat(args.now) if args.now else None
+    if args.feldberg:
+        out = ({"feldberg": "on" if feldberg_on() else "off"} if args.feldberg == "status"
+               else set_feldberg(args.feldberg == "on", now))
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
     if args.mode == "trip":
         report = trip_report(args, now)
     else:
-        report = build_report(args.mode, now, args.cache_dir)
+        report = build_report(args.mode, now, args.cache_dir, feldberg=feldberg_on())
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
 

@@ -250,3 +250,61 @@ class Trip(unittest.TestCase):
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], SUN)
         rep = self.trip(place="Feldberg", date="donnerstag")  # today is Thursday
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
+
+
+class FeldbergSwitch(unittest.TestCase):
+    """Feldberg in the daily briefing, switched on and off from chat (no fixed weekdays)."""
+
+    def test_off_by_default_daily_is_freiburg_today_only(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertFalse(weather.feldberg_on(home))
+        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()))
+        self.assertEqual(list(rep["locations"]), ["freiburg"])
+        self.assertFalse(rep["feldberg"])
+
+    def test_switch_on_and_off(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.set_feldberg(True, NOW, home)["feldberg"], "on")
+            self.assertTrue(weather.feldberg_on(home))
+            weather.set_feldberg(False, NOW, home)
+            self.assertFalse(weather.feldberg_on(home))
+
+    def test_broken_flag_file_counts_as_off(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = weather.feldberg_flag(home)
+            path.parent.mkdir(parents=True)
+            path.write_text("not json")
+            self.assertFalse(weather.feldberg_on(home))
+
+    def test_on_adds_feldberg_today_and_tomorrow_with_packing(self):
+        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), feldberg=True)
+        self.assertEqual(list(rep["locations"]), ["freiburg", "feldberg"])
+        fb = rep["locations"]["feldberg"]
+        self.assertEqual([d["date"] for d in fb["days"]], ["2026-12-10", FRI])
+        self.assertIn("packing", fb["days"][1]["assessment"])
+        self.assertIn("clothing", rep["locations"]["freiburg"]["days"][0]["assessment"])
+
+    def test_switch_does_not_change_weekend_report(self):
+        rep = weather.build_report("weekend", NOW, None, fetchers(week(), week()), feldberg=True)
+        self.assertFalse(rep["feldberg"])
+        self.assertEqual([d["date"] for d in rep["locations"]["feldberg"]["days"]], [FRI, SAT, SUN])
+
+    def test_cli_switch(self):
+        import contextlib
+        import io
+        import os
+        with tempfile.TemporaryDirectory() as home:
+            old = os.environ.get("HERMES_HOME")
+            os.environ["HERMES_HOME"] = home
+            try:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    weather.main(["--feldberg", "on"])
+                    weather.main(["--feldberg", "status"])
+                lines = [json.loads(line) for line in buf.getvalue().splitlines()]
+                self.assertEqual([x["feldberg"] for x in lines], ["on", "on"])
+            finally:
+                if old is None:
+                    os.environ.pop("HERMES_HOME")
+                else:
+                    os.environ["HERMES_HOME"] = old
