@@ -283,6 +283,35 @@ class Trip(unittest.TestCase):
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
 
 
+class HomeTown(unittest.TestCase):
+    """The town for today's briefing line: Freiburg unless the user switched to Nürnberg."""
+
+    def test_freiburg_by_default(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.read_home(home), "freiburg")
+            self.assertEqual(weather.run_home("status", NOW, home)["home"], "freiburg")
+
+    def test_switch_to_nuernberg_by_name(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("Nürnberg", NOW, home)["home"], "nuernberg")
+            self.assertEqual(weather.read_home(home), "nuernberg")
+            weather.run_home("freiburg", NOW, home)
+            self.assertEqual(weather.read_home(home), "freiburg")
+
+    def test_unknown_town_is_refused(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.run_home("feldberg", NOW, home)["status"], "BAD_HOME")
+            self.assertEqual(weather.read_home(home), "freiburg")
+
+    def test_daily_report_uses_the_home_town_with_clothing(self):
+        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), switches={}, home_place="nuernberg")
+        self.assertEqual(rep["home"], "nuernberg")
+        self.assertEqual(list(rep["locations"]), ["nuernberg"])
+        loc = rep["locations"]["nuernberg"]
+        self.assertEqual((loc["lat"], loc["lon"]), (49.405, 11.121))
+        self.assertIn("clothing", loc["days"][0]["assessment"])
+
+
 class PlaceSwitch(unittest.TestCase):
     """Feldberg or Freiburg switched on from chat: tomorrow and the day after in every briefing."""
 
