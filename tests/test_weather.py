@@ -2,7 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -250,3 +250,113 @@ class Trip(unittest.TestCase):
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], SUN)
         rep = self.trip(place="Feldberg", date="donnerstag")  # today is Thursday
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
+
+
+class PlaceSwitch(unittest.TestCase):
+    """Feldberg or Freiburg switched on from chat: tomorrow and the day after in every briefing."""
+
+    def daily(self, switches):
+        return weather.build_report("daily", NOW, None, fetchers(week(), week()), switches=switches)
+
+    def test_off_by_default_daily_is_freiburg_today_only(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.read_switches(home),
+                             {"feldberg": {"on": False, "skip": []}, "freiburg": {"on": False, "skip": []}})
+            rep = self.daily(weather.read_switches(home))
+        self.assertEqual(list(rep["locations"]), ["freiburg"])
+        self.assertEqual(rep["switched"], {})
+        self.assertEqual(rep["switches"], {"feldberg": False, "freiburg": False})
+
+    def test_freiburg_uses_the_users_coordinates(self):
+        self.assertEqual((weather.LOCATIONS["freiburg"]["lat"], weather.LOCATIONS["freiburg"]["lon"]), (47.996, 7.857))
+
+    def test_switch_on_and_off_per_place(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(weather.set_switch("feldberg", True, NOW, home)["state"], "on")
+            self.assertTrue(weather.read_switch("feldberg", home)["on"])
+            self.assertFalse(weather.read_switch("freiburg", home)["on"])
+            weather.set_switch("feldberg", False, NOW, home)
+            self.assertFalse(weather.read_switch("feldberg", home)["on"])
+
+    def test_broken_flag_file_counts_as_off(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = weather.switch_flag("feldberg", home)
+            path.parent.mkdir(parents=True)
+            path.write_text("not json")
+            self.assertFalse(weather.read_switch("feldberg", home)["on"])
+
+    def test_on_adds_tomorrow_and_day_after_with_packing(self):
+        rep = self.daily({"feldberg": {"on": True, "skip": []}, "freiburg": {"on": True, "skip": []}})
+        for place in ("feldberg", "freiburg"):
+            sw = rep["switched"][place]
+            self.assertEqual([d["date"] for d in sw["days"]], [FRI, SAT])  # NOW is Thursday
+            self.assertEqual(sw["days"][0]["status"], "VALID")
+            self.assertIn("packing", sw["days"][1]["assessment"])
+        today = rep["locations"]["freiburg"]["days"]
+        self.assertEqual([d["date"] for d in today], ["2026-12-10"])
+        self.assertIn("clothing", today[0]["assessment"])
+
+    def test_switches_do_not_change_weekend_report(self):
+        rep = weather.build_report("weekend", NOW, None, fetchers(week(), week()),
+                                   switches={"feldberg": {"on": True, "skip": []}})
+        self.assertNotIn("switched", rep)
+        self.assertEqual([d["date"] for d in rep["locations"]["feldberg"]["days"]], [FRI, SAT, SUN])
+
+    def test_days_off_hide_days_but_keep_the_switch_on(self):
+        with tempfile.TemporaryDirectory() as home:
+            weather.set_switch("feldberg", True, NOW, home)
+            weather.skip_switch("feldberg", date(2026, 12, 10), date(2026, 12, 11), NOW, home)
+            st = weather.read_switch("feldberg", home)
+            self.assertTrue(st["on"])
+            sw = self.daily({"feldberg": st})["switched"]["feldberg"]
+            self.assertEqual([d["date"] for d in sw["days"]], [SAT])
+            self.assertEqual(sw["skipped"], [FRI])
+            weather.skip_switch("feldberg", date(2026, 12, 12), date(2026, 12, 12), NOW, home)
+            sw = self.daily({"feldberg": weather.read_switch("feldberg", home)})["switched"]["feldberg"]
+            self.assertEqual(sw["days"], [])
+            self.assertEqual(sw["skipped"], [FRI, SAT])
+            weather.clear_skips("feldberg", NOW, home)
+            self.assertEqual(weather.read_switch("feldberg", home)["skip"], [])
+
+    def test_past_skip_ranges_are_dropped_and_switch_keeps_skips(self):
+        with tempfile.TemporaryDirectory() as home:
+            weather.skip_switch("feldberg", date(2026, 12, 1), date(2026, 12, 2), NOW, home)  # past
+            weather.skip_switch("feldberg", date(2027, 1, 10), date(2027, 1, 8), NOW, home)  # reversed
+            self.assertEqual(weather.read_switch("feldberg", home)["skip"], [["2027-01-08", "2027-01-10"]])
+            weather.set_switch("feldberg", True, NOW, home)
+            self.assertEqual(weather.read_switch("feldberg", home)["skip"], [["2027-01-08", "2027-01-10"]])
+
+    def test_cli(self):
+        import contextlib
+        import io
+        import os
+        with tempfile.TemporaryDirectory() as home:
+            old = os.environ.get("HERMES_HOME")
+            os.environ["HERMES_HOME"] = home
+            orig = weather.FETCHERS
+            weather.FETCHERS = fetchers(week(), week())
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    weather.main(["--switch", "Freiburg", "on", "--now", NOW.isoformat(), "--cache-dir", home])
+                    weather.main(["--switch", "freiburg", "skip", "--from", "2026-12-20", "--now", NOW.isoformat()])
+                    weather.main(["--switch", "freiburg", "status"])
+                    weather.main(["--switch", "freiburg", "off"])
+                    weather.main(["--switch", "basel", "on"])
+                    weather.main(["--switch", "feldberg", "skip"])
+            finally:
+                weather.FETCHERS = orig
+                if old is None:
+                    os.environ.pop("HERMES_HOME")
+                else:
+                    os.environ["HERMES_HOME"] = old
+            on, skip, status, off, bad, bad_date = [json.loads(line) for line in buf.getvalue().splitlines()]
+            self.assertEqual(on["state"], "on")
+            self.assertEqual([d["date"] for d in on["report"]["switched"]["freiburg"]["days"]], [FRI, SAT])
+            self.assertEqual(on["report"]["locations"], {})
+            self.assertEqual(skip["skip"], [["2026-12-20", "2026-12-20"]])
+            self.assertEqual((status["state"], status["skip"]), ("on", [["2026-12-20", "2026-12-20"]]))
+            self.assertEqual(off["state"], "off")
+            self.assertNotIn("report", off)
+            self.assertEqual(bad["status"], "BAD_SWITCH")
+            self.assertEqual(bad_date["status"], "BAD_DATE")

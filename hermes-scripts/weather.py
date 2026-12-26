@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Berlin")
 LOCATIONS = {
-    "freiburg": {"name": "Freiburg im Breisgau", "lat": 47.999, "lon": 7.842},
+    "freiburg": {"name": "Freiburg im Breisgau", "lat": 47.996, "lon": 7.857},
     "feldberg": {"name": "Feldberg (Schwarzwald)", "lat": 47.873, "lon": 8.003, "elevation": 1493},
 }
 ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg", "feldberg (schwarzwald)": "feldberg"}
@@ -366,7 +366,62 @@ def trip_assess(day):
             "packing": packing(m), "ice_risk": ice_risk(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
 
 
-# --------------------------------------------------------------------------- report
+# --------------------------------------------------------------------------- place switches
+# The user works irregular days at Feldberg or in Freiburg. A place switched on adds that place's
+# weather for tomorrow and the day after to every daily briefing until it is switched off.
+# Day-off ranges hide single dates while the switch stays on.
+
+SWITCH_PLACES = ("feldberg", "freiburg")
+SWITCH_DAYS = (1, 2)  # tomorrow and the day after
+
+
+def switch_flag(place, home=None):
+    return Path(home or os.environ.get("HERMES_HOME", "/data/.hermes")) / "state" / f"weather-{place}.json"
+
+
+def read_switch(place, home=None):
+    """{"on": bool, "skip": [[from, to], ...]}; a missing or broken file means off, no skips."""
+    try:
+        data = json.loads(switch_flag(place, home).read_text())
+        skip = [[date.fromisoformat(a).isoformat(), date.fromisoformat(b).isoformat()]
+                for a, b in data.get("skip", [])]
+        return {"on": bool(data.get("on")), "skip": skip}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {"on": False, "skip": []}
+
+
+def read_switches(home=None):
+    return {p: read_switch(p, home) for p in SWITCH_PLACES}
+
+
+def skipped(day, skip):
+    return any(date.fromisoformat(a) <= day <= date.fromisoformat(b) for a, b in skip)
+
+
+def write_switch(place, state, now=None, home=None):
+    path = switch_flag(place, home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = (now or datetime.now(timezone.utc)).astimezone(TZ)
+    skip = sorted(r for r in state["skip"] if date.fromisoformat(r[1]) >= now.date())  # drop past ranges
+    path.write_text(json.dumps({"on": state["on"], "skip": skip, "changed_at": now.isoformat()}))
+    return {"place": place, "state": "on" if state["on"] else "off", "skip": skip, "changed_at": now.isoformat()}
+
+
+def set_switch(place, on, now=None, home=None):
+    return write_switch(place, {**read_switch(place, home), "on": bool(on)}, now, home)
+
+
+def skip_switch(place, start, end, now=None, home=None):
+    if end < start:
+        start, end = end, start
+    state = read_switch(place, home)
+    state["skip"] = state["skip"] + [[start.isoformat(), end.isoformat()]]
+    return write_switch(place, state, now, home)
+
+
+def clear_skips(place, now=None, home=None):
+    return write_switch(place, {**read_switch(place, home), "skip": []}, now, home)
+
 
 def target_days(mode, today, trip_date=None, trip_days=1):
     if mode == "daily":
@@ -379,34 +434,68 @@ def target_days(mode, today, trip_date=None, trip_days=1):
     return [d for d in days if d >= today]
 
 
+def fetch_place(key, loc, start, end, now, cache_dir, fetchers):
+    data = {}
+    for source in SOURCES:
+        records, meta = get_source(key, loc, source, start, end, now, cache_dir, fetchers)
+        data[source] = {"records": records, "meta": meta}
+    return data
+
+
+def place_entry(loc, data, day_reports):
+    return {"name": loc["name"], "lat": loc["lat"], "lon": loc["lon"],
+            "sources": {s: data[s]["meta"] for s in SOURCES}, "days": day_reports}
+
+
 def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
-                 trip_date=None, trip_days=1):
-    """places: {key: loc} for mode "trip"; the fixed locations otherwise."""
+                 trip_date=None, trip_days=1, switches=None):
+    """places: {key: loc} for mode "trip"; the fixed locations otherwise.
+    switches: {place: {"on", "skip"}}, daily mode only; adds report["switched"]."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     fetchers = fetchers or FETCHERS
     today = now.astimezone(TZ).date()
     days = target_days(mode, today, trip_date, trip_days)
-    start, end = days[0], days[-1]
+    switches = switches if mode == "daily" else {}
+    switch_days, switch_skipped = {}, {}
+    for place, st in (switches or {}).items():
+        if not st.get("on"):
+            continue
+        wanted = [today + timedelta(days=n) for n in SWITCH_DAYS]
+        switch_skipped[place] = [d.isoformat() for d in wanted if skipped(d, st.get("skip", []))]
+        switch_days[place] = [d for d in wanted if d.isoformat() not in switch_skipped[place]]
+    start = days[0]
+    end = max([days[-1]] + [d for ds in switch_days.values() for d in ds])
     if places is None:
-        places = {k: LOCATIONS[k] for k in (["freiburg"] if mode == "daily" else ["freiburg", "feldberg"])}
+        keys = ["freiburg"] if mode == "daily" else ["freiburg", "feldberg"]
+        places = {k: LOCATIONS[k] for k in keys}
     report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin",
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
+    if mode == "daily":
+        report["switches"] = {p: bool(st.get("on")) for p, st in (switches or {}).items()}
+        report["switched"] = {}
     if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
         report["status"] = "TOO_FAR_AHEAD"
         report["note"] = f"Vorhersage nur bis {MAX_TRIP_DAYS - 1} Tage im Voraus"
         return report
+    cache = {}
     for key, loc in places.items():
-        data = {}
-        for source in SOURCES:
-            records, meta = get_source(key, loc, source, start, end, now, cache_dir, fetchers)
-            data[source] = {"records": records, "meta": meta}
+        cache[key] = data = fetch_place(key, loc, start, end, now, cache_dir, fetchers)
         reports = [day_report(d, data) for d in days]
         for rep in reports:
             rep["assessment"] = trip_assess(rep) if mode == "trip" else assess(key, rep)
-        report["locations"][key] = {
-            "name": loc["name"], "lat": loc["lat"], "lon": loc["lon"],
-            "sources": {s: data[s]["meta"] for s in SOURCES}, "days": reports,
-        }
+        report["locations"][key] = place_entry(loc, data, reports)
+    for place, wanted in switch_days.items():
+        entry = {"skipped": switch_skipped[place], "days": []}
+        if wanted:
+            loc = LOCATIONS[place]
+            data = cache.get(place) or fetch_place(place, loc, start, end, now, cache_dir, fetchers)
+            reports = [day_report(d, data) for d in wanted]
+            for rep in reports:
+                rep["assessment"] = trip_assess(rep)
+            entry.update(place_entry(loc, data, reports))
+        else:
+            entry["name"] = LOCATIONS[place]["name"]
+        report["switched"][place] = entry
     return report
 
 
@@ -445,17 +534,48 @@ def main(argv=None):
     ap.add_argument("--elevation", type=float, help="trip: metres, for summits")
     ap.add_argument("--date", help="trip: YYYY-MM-DD, heute/today or morgen/tomorrow (default: tomorrow)")
     ap.add_argument("--days", type=int, default=1, help="trip: number of days from --date (1-3)")
+    ap.add_argument("--switch", nargs=2, metavar=("PLACE", "ACTION"),
+                    help=f"PLACE {'|'.join(SWITCH_PLACES)}, ACTION on|off|status|skip|clear-skips: "
+                         "weather for tomorrow and the day after in every daily briefing; skip takes --from/--to")
+    ap.add_argument("--from", dest="date_from", help="skip: first day off, YYYY-MM-DD")
+    ap.add_argument("--to", dest="date_to", help="skip: last day off, YYYY-MM-DD (default: --from)")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
     ap.add_argument("--now", help="ISO timestamp (tests)")
     ap.add_argument("--cache-dir", default=str(Path(os.environ.get("HERMES_HOME", "/data/.hermes")) / "cache"))
     args = ap.parse_args(argv)
     now = datetime.fromisoformat(args.now) if args.now else None
+    if args.switch:
+        print(json.dumps(run_switch(args, now), ensure_ascii=False))
+        return 0
     if args.mode == "trip":
         report = trip_report(args, now)
     else:
-        report = build_report(args.mode, now, args.cache_dir)
+        report = build_report(args.mode, now, args.cache_dir, switches=read_switches())
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
+
+
+def run_switch(args, now=None):
+    place, action = args.switch[0].lower(), args.switch[1].lower()
+    if place not in SWITCH_PLACES or action not in ("on", "off", "status", "skip", "clear-skips"):
+        return {"status": "BAD_SWITCH", "note": f"Ort {'/'.join(SWITCH_PLACES)}, Aktion on/off/status/skip/clear-skips"}
+    if action == "status":
+        st = read_switch(place)
+        return {"place": place, "state": "on" if st["on"] else "off", "skip": st["skip"]}
+    if action == "skip":
+        try:
+            first = date.fromisoformat(args.date_from)
+            last = date.fromisoformat(args.date_to or args.date_from)
+        except (TypeError, ValueError):
+            return {"status": "BAD_DATE", "note": "--from YYYY-MM-DD [--to YYYY-MM-DD] fehlt"}
+        return skip_switch(place, first, last, now)
+    if action == "clear-skips":
+        return clear_skips(place, now)
+    out = set_switch(place, action == "on", now)
+    if action == "on":  # answer the switch with tomorrow and the day after right away
+        rep = build_report("daily", now, args.cache_dir, switches={place: read_switch(place)})
+        out["report"] = {**rep, "locations": {}}
+    return out
 
 
 NIGHT_END = 5  # before 05:00 local, "morgen" means the coming daytime, i.e. today's date
