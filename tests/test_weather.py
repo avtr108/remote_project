@@ -293,10 +293,11 @@ class HomeTown(unittest.TestCase):
 
     def test_travel_to_nuernberg_then_koeln_then_home(self):
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.run_home("Nürnberg", NOW, home)["home"], "nuernberg")
+            offline = fetchers(week(), week())
+            self.assertEqual(weather.run_home("Nürnberg", NOW, home, fetchers=offline)["home"], "nuernberg")
             key, loc = weather.read_home(home)
             self.assertEqual((key, loc["lat"], loc["lon"]), ("nuernberg", 49.405, 11.121))
-            weather.run_home("Köln", NOW, home)
+            weather.run_home("Köln", NOW, home, fetchers=offline)
             self.assertEqual(weather.read_home(home)[1]["lat"], 50.948)
             weather.run_home("freiburg", NOW, home)
             self.assertEqual(weather.read_home(home)[0], "freiburg")
@@ -304,8 +305,9 @@ class HomeTown(unittest.TestCase):
     def test_any_town_by_name_or_coordinates(self):
         one = lambda name: [{"name": "Hamburg", "region": "Hamburg, Deutschland", "lat": 53.551, "lon": 9.994}]
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.run_home("Hamburg", NOW, home, geocoder=one)["lat"], 53.551)
-            out = weather.run_home("Oma", NOW, home, lat=48.1, lon=11.6)
+            offline = fetchers(week(), week())
+            self.assertEqual(weather.run_home("Hamburg", NOW, home, geocoder=one, fetchers=offline)["lat"], 53.551)
+            out = weather.run_home("Oma", NOW, home, lat=48.1, lon=11.6, fetchers=offline)
             self.assertEqual((out["name"], weather.read_home(home)[1]["lon"]), ("Oma", 11.6))
 
     def test_ambiguous_town_keeps_the_old_home(self):
@@ -313,6 +315,21 @@ class HomeTown(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             self.assertEqual(weather.run_home("Neustadt", NOW, home, geocoder=two)["status"], "AMBIGUOUS")
             self.assertEqual(weather.read_home(home)[0], "freiburg")
+
+    def test_travel_town_answers_with_five_days_and_packing(self):
+        now = datetime(2026, 12, 11, 6, 0, tzinfo=timezone.utc)  # Friday
+        with tempfile.TemporaryDirectory() as home:
+            out = weather.run_home("Berlin", now, home, lat=52.52, lon=13.405,
+                                   fetchers=fetchers(week(), week()))
+        days = out["report"]["locations"]["berlin"]["days"]
+        self.assertEqual([d["date"] for d in days][:3], [FRI, SAT, SUN])
+        self.assertEqual(len(days), 5)
+        self.assertIn("packing", days[0]["assessment"])
+
+    def test_going_home_has_no_forecast(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertNotIn("report", weather.run_home("freiburg", NOW, home))
+            self.assertNotIn("report", weather.run_home("status", NOW, home))
 
     def test_daily_report_uses_the_home_town_with_clothing(self):
         home = ("koeln", weather.LOCATIONS["koeln"])

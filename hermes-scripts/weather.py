@@ -36,6 +36,7 @@ ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg
 DEFAULT_HOME = "freiburg"  # the user's home; while travelling, the daily briefing shows another town
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search?"
 MAX_TRIP_DAYS = 7  # Open-Meteo and MOSMIX are only useful about a week ahead
+TRAVEL_DAYS = 5  # switching to a travel town answers with today and the next four days, for packing
 SOURCES = ("open_meteo", "dwd")
 
 DAY_START, DAY_END = 8, 20  # local hours [8, 20): the window all day metrics use
@@ -594,7 +595,7 @@ def main(argv=None):
         print(json.dumps(run_switch(args, now), ensure_ascii=False))
         return 0
     if args.home:
-        print(json.dumps(run_home(args.home, now, lat=args.lat, lon=args.lon), ensure_ascii=False))
+        print(json.dumps(run_home(args.home, now, lat=args.lat, lon=args.lon, cache_dir=args.cache_dir), ensure_ascii=False))
         return 0
     if args.mode == "trip":
         report = trip_report(args, now)
@@ -604,7 +605,17 @@ def main(argv=None):
     return 0
 
 
-def run_home(place, now=None, home=None, lat=None, lon=None, geocoder=geocode):
+def run_home(place, now=None, home=None, lat=None, lon=None, geocoder=geocode, cache_dir=None, fetchers=None):
+    out = set_home_by_name(place, now, home, lat, lon, geocoder)
+    if "status" in out or out.get("home") == DEFAULT_HOME or place.strip().lower() == "status":
+        return out
+    key, loc = read_home(home)  # travelling: answer with the forecast to pack by
+    today = (now or datetime.now(timezone.utc)).astimezone(TZ).date()
+    out["report"] = build_report("trip", now, cache_dir, fetchers, {key: loc}, today, TRAVEL_DAYS)
+    return out
+
+
+def set_home_by_name(place, now=None, home=None, lat=None, lon=None, geocoder=geocode):
     if place.strip().lower() == "status":
         key, loc = read_home(home)
         return {"home": key, **loc}

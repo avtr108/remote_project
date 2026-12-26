@@ -1,6 +1,6 @@
 ---
 name: daily-briefing
-description: Send a short morning briefing on Telegram (reminders for today and tomorrow, Flat Cleaning Wednesday to Sunday, weather for Freiburg or the town the user is travelling to, plus switched-on work places). Set it up once with /daily-briefing; a cron job then runs it every morning.
+description: Short morning briefing on Telegram (reminders today and tomorrow, Flat Cleaning Wednesday to Sunday, weather). Also use it when the user says "<Ort> an/aus" (Feldberg, Freiburg, or any travel town like Nürnberg or Berlin), names days off, or says they are travelling or back home.
 version: 1.0.0
 metadata:
   hermes:
@@ -15,7 +15,7 @@ metadata:
 - A cron job loads this skill: run **Briefing**.
 - The user asks to pause, move or stop it: use the `cronjob` tool (`list`, then `update`, `pause` or `remove`).
 - The user says "Feldberg an/aus", "Freiburg an/aus", names days off, or asks what is on: run **Place switch**.
-- The user says they are travelling ("Ich bin in Köln", "Nürnberg an", "Freiburg aus und Nürnberg an") or back home ("zurück nach Freiburg", "wieder zu Hause"): run **Home town**.
+- The user says "<Ort> an" for any place other than Feldberg or Freiburg, says they are travelling ("Ich bin in Köln") or back home ("zurück nach Freiburg", "Reisemodus aus"): run **Home town (travel mode)**.
 
 ## Setup
 1. Ask two things, one message: what time (default 07:30) and which time zone (default Europe/Berlin). The weather town is Freiburg im Breisgau by default; while travelling it follows the user's town (see **Home town**).
@@ -32,11 +32,12 @@ All with the terminal tool, `python3 $HERMES_HOME/scripts/weather.py --switch <p
 - "Pausen löschen": action `clear-skips`. "Was ist an?": action `status` for both places.
 Confirm in one line per place from the JSON (state and stored day-off ranges). Do not change the cron job for any of this.
 
-## Home town
-Freiburg im Breisgau is home and the default. While the user travels, today's weather line is for the town they are in. Run `python3 $HERMES_HOME/scripts/weather.py --home "<Ort>"` with the terminal tool.
-- Travelling ("Nürnberg an", "Ich bin ab heute in Köln"): `--home "<Ort>"`. Nürnberg and Köln are stored with the user's coordinates; any other town is looked up. With `AMBIGUOUS`, show the candidates and ask; then run `--home "<Ort>" --lat <lat> --lon <lon>`. Given coordinates, pass them the same way.
-- Back home ("zurück nach Freiburg", "Freiburg an", "Nürnberg aus"): `--home freiburg`. "Wo bin ich gerade?": `--home status`.
-- Reply in one line: "Wetter morgens jetzt für Köln." (or the town). This only swaps today's line. The Feldberg/Freiburg switches above are separate and stay as they are. Do not change the cron job.
+## Home town (travel mode)
+Freiburg im Breisgau is home and the default. While the user travels, today's weather line is for the town they are in. This works for **any** town, not only stored ones. Run `python3 $HERMES_HOME/scripts/weather.py --home "<Ort>"` with the terminal tool. Never edit `weather.py` or anything in `$HERMES_HOME/scripts` (read-only by design), and never use `--switch` for a travel town: switches are only `feldberg` and `freiburg`.
+- "<Ort> an" for any place other than Feldberg or Freiburg ("Nürnberg an", "Berlin an 52.52, 13.405", "Ich bin ab heute in Köln"): ask first, in one short line: "Reisemodus für <Ort> aktivieren?" Only after a yes run `--home "<Ort>"`, or `--home "<Ort>" --lat <lat> --lon <lon>` when the user gave coordinates. With `AMBIGUOUS`, show the candidates and ask which one, then run it with that candidate's `--lat/--lon`. With `NOT_FOUND`, ask for coordinates.
+- After switching, reply "Reisemodus: <Ort>." and then the forecast in `report` for 5 days, one line per day (weekday + date, temperature range, rain, gusts), and one "Einpacken:" line that combines `assessment.packing` of all days without repeats. Add "Achtung: Glätte möglich" when any day has `assessment.ice_risk`. Never suggest Grödel, spikes or a headlamp.
+- Back home ("zurück nach Freiburg", "Reisemodus aus", "wieder zu Hause"): `--home freiburg`, no question, reply "Zurück in Freiburg." "Wo bin ich gerade?": `--home status`.
+- This only swaps today's line in the briefing. The Feldberg/Freiburg switches above are separate and stay as they are. Do not change the cron job.
 
 ## Briefing
 Keep it short enough to read on a phone lock screen, in the user's language (German or English, from memory; default German). The user's choice (2026-12-26): weather and the reminders they need, nothing else.
