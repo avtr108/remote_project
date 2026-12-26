@@ -283,58 +283,65 @@ class Trip(unittest.TestCase):
         self.assertEqual(rep["locations"]["feldberg"]["days"][0]["date"], "2026-12-10")
 
 
-class HomeTown(unittest.TestCase):
-    """Freiburg is home; while travelling, today's briefing line follows the user's town."""
+class TravelMode(unittest.TestCase):
+    """Home stays Freiburg; travel mode only moves today's briefing weather to the travel town."""
 
-    def test_freiburg_by_default(self):
-        with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.read_home(home)[0], "freiburg")
-            self.assertEqual(weather.run_home("status", NOW, home)["home"], "freiburg")
+    def setUp(self):
+        self.offline = fetchers(week(), week())
 
-    def test_travel_to_nuernberg_then_koeln_then_home(self):
+    def travel(self, place, home, **kw):
+        return weather.run_travel(place, NOW, home, fetchers=self.offline, **kw)
+
+    def test_at_home_by_default(self):
         with tempfile.TemporaryDirectory() as home:
-            offline = fetchers(week(), week())
-            self.assertEqual(weather.run_home("Nürnberg", NOW, home, fetchers=offline)["home"], "nuernberg")
-            key, loc = weather.read_home(home)
+            self.assertIsNone(weather.read_travel(home))
+            self.assertEqual(weather.current_place(home)[0], "freiburg")
+            self.assertEqual(self.travel("status", home)["travel"], "off")
+
+    def test_nuernberg_then_koeln_then_back_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(self.travel("Nürnberg", home)["place"], "nuernberg")
+            key, loc = weather.current_place(home)
             self.assertEqual((key, loc["lat"], loc["lon"]), ("nuernberg", 49.405, 11.121))
-            weather.run_home("Köln", NOW, home, fetchers=offline)
-            self.assertEqual(weather.read_home(home)[1]["lat"], 50.948)
-            weather.run_home("freiburg", NOW, home)
-            self.assertEqual(weather.read_home(home)[0], "freiburg")
+            self.travel("Köln", home)
+            self.assertEqual(weather.current_place(home)[1]["lat"], 50.948)
+            self.assertEqual(self.travel("status", home)["travel"], "on")
+            self.assertEqual(self.travel("off", home)["travel"], "off")
+            self.assertEqual(weather.current_place(home)[0], "freiburg")
+            self.travel("Berlin", home, lat=52.52, lon=13.405)
+            self.assertEqual(self.travel("Freiburg", home)["travel"], "off")
 
     def test_any_town_by_name_or_coordinates(self):
         one = lambda name: [{"name": "Hamburg", "region": "Hamburg, Deutschland", "lat": 53.551, "lon": 9.994}]
         with tempfile.TemporaryDirectory() as home:
-            offline = fetchers(week(), week())
-            self.assertEqual(weather.run_home("Hamburg", NOW, home, geocoder=one, fetchers=offline)["lat"], 53.551)
-            out = weather.run_home("Oma", NOW, home, lat=48.1, lon=11.6, fetchers=offline)
-            self.assertEqual((out["name"], weather.read_home(home)[1]["lon"]), ("Oma", 11.6))
+            self.assertEqual(self.travel("Hamburg", home, geocoder=one)["lat"], 53.551)
+            out = self.travel("Oma", home, lat=48.1, lon=11.6)
+            self.assertEqual((out["name"], weather.current_place(home)[1]["lon"]), ("Oma", 11.6))
 
-    def test_ambiguous_town_keeps_the_old_home(self):
+    def test_ambiguous_town_keeps_travel_mode_off(self):
         two = lambda name: [{"name": "Neustadt", "region": r, "lat": 1.0, "lon": 2.0} for r in ("A", "B")]
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(weather.run_home("Neustadt", NOW, home, geocoder=two)["status"], "AMBIGUOUS")
-            self.assertEqual(weather.read_home(home)[0], "freiburg")
+            self.assertEqual(self.travel("Neustadt", home, geocoder=two)["status"], "AMBIGUOUS")
+            self.assertIsNone(weather.read_travel(home))
 
-    def test_travel_town_answers_with_five_days_and_packing(self):
+    def test_starting_travel_answers_with_five_days_and_packing(self):
         now = datetime(2026, 12, 11, 6, 0, tzinfo=timezone.utc)  # Friday
         with tempfile.TemporaryDirectory() as home:
-            out = weather.run_home("Berlin", now, home, lat=52.52, lon=13.405,
-                                   fetchers=fetchers(week(), week()))
+            out = weather.run_travel("Berlin", now, home, lat=52.52, lon=13.405, fetchers=self.offline)
         days = out["report"]["locations"]["berlin"]["days"]
-        self.assertEqual([d["date"] for d in days][:3], [FRI, SAT, SUN])
         self.assertEqual(len(days), 5)
+        self.assertEqual([d["date"] for d in days][:3], [FRI, SAT, SUN])
         self.assertIn("packing", days[0]["assessment"])
 
-    def test_going_home_has_no_forecast(self):
+    def test_going_home_and_status_have_no_forecast(self):
         with tempfile.TemporaryDirectory() as home:
-            self.assertNotIn("report", weather.run_home("freiburg", NOW, home))
-            self.assertNotIn("report", weather.run_home("status", NOW, home))
+            self.assertNotIn("report", self.travel("off", home))
+            self.assertNotIn("report", self.travel("status", home))
 
-    def test_daily_report_uses_the_home_town_with_clothing(self):
-        home = ("koeln", weather.LOCATIONS["koeln"])
-        rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), switches={}, home=home)
-        self.assertEqual(rep["home"], "koeln")
+    def test_daily_report_keeps_home_and_shows_the_travel_town(self):
+        here = ("koeln", weather.LOCATIONS["koeln"])
+        rep = weather.build_report("daily", NOW, None, self.offline, switches={}, here=here)
+        self.assertEqual((rep["home"], rep["here"], rep["travel"]), ("freiburg", "koeln", True))
         loc = rep["locations"]["koeln"]
         self.assertEqual((loc["lat"], loc["lon"]), (50.948, 6.924))
         self.assertIn("clothing", loc["days"][0]["assessment"])
