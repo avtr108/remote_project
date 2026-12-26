@@ -33,9 +33,10 @@ LOCATIONS = {
 ALIASES = {"freiburg im breisgau": "freiburg", "feldberg schwarzwald": "feldberg", "feldberg (schwarzwald)": "feldberg",
            "nürnberg": "nuernberg", "nurnberg": "nuernberg", "nuremberg": "nuernberg",
            "köln": "koeln", "koln": "koeln", "cologne": "koeln"}
-DEFAULT_HOME = "freiburg"  # the user's home; while travelling, the daily briefing shows another town
+HOME = "freiburg"  # the user's home, fixed; travel mode only changes where today's briefing weather is for
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search?"
 MAX_TRIP_DAYS = 7  # Open-Meteo and MOSMIX are only useful about a week ahead
+TRAVEL_DAYS = 5  # starting travel mode answers with today and the next four days, for packing
 SOURCES = ("open_meteo", "dwd")
 
 DAY_START, DAY_END = 8, 20  # local hours [8, 20): the window all day metrics use
@@ -410,27 +411,47 @@ def read_switches(home=None):
     return {p: read_switch(p, home) for p in SWITCH_PLACES}
 
 
-def home_flag(home=None):
-    return switch_flag("home", home)
+# --------------------------------------------------------------------------- travel mode
+# Home stays Freiburg. While the user travels, today's briefing weather is for the travel town.
+
+def travel_flag(home=None):
+    return switch_flag("travel", home)
 
 
-def read_home(home=None):
-    """(key, loc) of the town for today's briefing line; a missing or broken file means Freiburg."""
+def read_travel(home=None):
+    """(key, loc) of the travel town, or None at home. A missing or broken file means at home."""
     try:
-        data = json.loads(home_flag(home).read_text())
+        data = json.loads(travel_flag(home).read_text())
         loc = data["loc"]
         return data["place"], {"name": str(loc["name"]), "lat": float(loc["lat"]), "lon": float(loc["lon"])}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return DEFAULT_HOME, LOCATIONS[DEFAULT_HOME]
+        return None
 
 
-def set_home(key, loc, now=None, home=None):
-    path = home_flag(home)
+def current_place(home=None):
+    """(key, loc) for today's briefing weather: the travel town, else home."""
+    return read_travel(home) or (HOME, LOCATIONS[HOME])
+
+
+def start_travel(key, loc, now=None, home=None):
+    path = travel_flag(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     now = (now or datetime.now(timezone.utc)).astimezone(TZ)
     loc = {"name": loc["name"], "lat": loc["lat"], "lon": loc["lon"]}
     path.write_text(json.dumps({"place": key, "loc": loc, "changed_at": now.isoformat()}, ensure_ascii=False))
-    return {"home": key, **loc, "changed_at": now.isoformat()}
+    return {"travel": "on", "place": key, **loc, "changed_at": now.isoformat()}
+
+
+def end_travel(home=None):
+    travel_flag(home).unlink(missing_ok=True)
+    return {"travel": "off", "place": HOME, "name": LOCATIONS[HOME]["name"]}
+
+
+def travel_status(home=None):
+    trip = read_travel(home)
+    if trip is None:
+        return {"travel": "off", "place": HOME, "name": LOCATIONS[HOME]["name"]}
+    return {"travel": "on", "place": trip[0], **trip[1]}
 
 
 def skipped(day, skip):
@@ -487,7 +508,7 @@ def place_entry(loc, data, day_reports):
 
 
 def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
-                 trip_date=None, trip_days=1, switches=None, home=None):
+                 trip_date=None, trip_days=1, switches=None, here=None):
     """places: {key: loc} for mode "trip"; the fixed locations otherwise.
     switches: {place: {"on", "skip"}}, daily mode only; adds report["switched"]."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -506,14 +527,16 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
     end = max([days[-1]] + [d for ds in switch_days.values() for d in ds])
     if places is None:
         if mode == "daily":
-            key, loc = home or (DEFAULT_HOME, LOCATIONS[DEFAULT_HOME])
+            key, loc = here or (HOME, LOCATIONS[HOME])
             places = {key: loc}
         else:
             places = {k: LOCATIONS[k] for k in ("freiburg", "feldberg")}
     report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin",
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
     if mode == "daily":
-        report["home"] = next(iter(places))
+        report["home"] = HOME
+        report["here"] = next(iter(places))
+        report["travel"] = report["here"] != HOME
         report["switches"] = {p: bool(st.get("on")) for p, st in (switches or {}).items()}
         report["switched"] = {}
     if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
@@ -580,9 +603,9 @@ def main(argv=None):
     ap.add_argument("--switch", nargs=2, metavar=("PLACE", "ACTION"),
                     help=f"PLACE {'|'.join(SWITCH_PLACES)}, ACTION on|off|status|skip|clear-skips: "
                          "weather for tomorrow and the day after in every daily briefing; skip takes --from/--to")
-    ap.add_argument("--home", metavar="PLACE",
-                    help="town for today's weather in the daily briefing (any town, --lat/--lon to pick one), "
-                         "'freiburg' to go back home, 'status' to show it")
+    ap.add_argument("--travel", metavar="PLACE",
+                    help="travel mode: today's briefing weather for this town (any town, --lat/--lon to pick one); "
+                         "'off' back to Freiburg, 'status' to show it")
     ap.add_argument("--from", dest="date_from", help="skip: first day off, YYYY-MM-DD")
     ap.add_argument("--to", dest="date_to", help="skip: last day off, YYYY-MM-DD (default: --from)")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
@@ -593,29 +616,36 @@ def main(argv=None):
     if args.switch:
         print(json.dumps(run_switch(args, now), ensure_ascii=False))
         return 0
-    if args.home:
-        print(json.dumps(run_home(args.home, now, lat=args.lat, lon=args.lon), ensure_ascii=False))
+    if args.travel:
+        print(json.dumps(run_travel(args.travel, now, lat=args.lat, lon=args.lon, cache_dir=args.cache_dir), ensure_ascii=False))
         return 0
     if args.mode == "trip":
         report = trip_report(args, now)
     else:
-        report = build_report(args.mode, now, args.cache_dir, switches=read_switches(), home=read_home())
+        report = build_report(args.mode, now, args.cache_dir, switches=read_switches(), here=current_place())
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 
-def run_home(place, now=None, home=None, lat=None, lon=None, geocoder=geocode):
-    if place.strip().lower() == "status":
-        key, loc = read_home(home)
-        return {"home": key, **loc}
+def run_travel(place, now=None, home=None, lat=None, lon=None, geocoder=geocode, cache_dir=None, fetchers=None):
+    word = place.strip().lower()
+    if word == "status":
+        return travel_status(home)
+    if word in ("off", "aus", HOME) or ALIASES.get(word) == HOME:
+        return end_travel(home)
     if lat is not None and lon is not None:
-        return set_home(slug(place), {"name": place, "lat": lat, "lon": lon}, now, home)
-    key, loc, candidates = resolve_place(place, geocoder)
-    if loc is None:
-        status = "AMBIGUOUS" if candidates else "NOT_FOUND"
-        note = "Mehrere Orte passen, bitte einen wählen" if candidates else f"Ort nicht gefunden: {place}"
-        return {"status": status, "note": note, "candidates": candidates}
-    return set_home(key, loc, now, home)
+        key, loc = slug(place), {"name": place, "lat": lat, "lon": lon}
+    else:
+        key, loc, candidates = resolve_place(place, geocoder)
+        if loc is None:
+            status = "AMBIGUOUS" if candidates else "NOT_FOUND"
+            note = "Mehrere Orte passen, bitte einen wählen" if candidates else f"Ort nicht gefunden: {place}"
+            return {"status": status, "note": note, "candidates": candidates}
+    out = start_travel(key, loc, now, home)
+    today = (now or datetime.now(timezone.utc)).astimezone(TZ).date()
+    out["report"] = build_report("trip", now, cache_dir, fetchers, {key: loc}, today, TRAVEL_DAYS)
+    return out
+
 
 def run_switch(args, now=None):
     place, action = args.switch[0].lower(), args.switch[1].lower()
