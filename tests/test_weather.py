@@ -2,7 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -321,3 +321,29 @@ class FeldbergSwitch(unittest.TestCase):
                     os.environ.pop("HERMES_HOME")
                 else:
                     os.environ["HERMES_HOME"] = old
+
+    def test_days_off_hide_feldberg_but_keep_the_switch_on(self):
+        with tempfile.TemporaryDirectory() as home:
+            weather.set_feldberg(True, NOW, home)
+            weather.skip_feldberg(date(2026, 12, 10), date(2026, 12, 11), NOW, home)  # today + Friday off
+            st = weather.read_feldberg(home)
+            self.assertTrue(st["on"])
+            rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), feldberg=True, feldberg_skip=st["skip"])
+            self.assertEqual([d["date"] for d in rep["locations"]["feldberg"]["days"]], [SAT])
+            self.assertEqual(rep["feldberg_skipped"], [FRI])
+            weather.skip_feldberg(date(2026, 12, 12), date(2026, 12, 12), NOW, home)
+            st = weather.read_feldberg(home)
+            rep = weather.build_report("daily", NOW, None, fetchers(week(), week()), feldberg=True, feldberg_skip=st["skip"])
+            self.assertNotIn("feldberg", rep["locations"])
+            self.assertEqual(rep["feldberg_skipped"], [FRI, SAT])
+            weather.clear_skips(NOW, home)
+            self.assertEqual(weather.read_feldberg(home)["skip"], [])
+
+    def test_past_skip_ranges_are_dropped_and_switch_keeps_skips(self):
+        with tempfile.TemporaryDirectory() as home:
+            weather.skip_feldberg(date(2026, 12, 1), date(2026, 12, 2), NOW, home)  # already past
+            weather.skip_feldberg(date(2027, 1, 10), date(2027, 1, 8), NOW, home)  # reversed on purpose
+            st = weather.read_feldberg(home)
+            self.assertEqual(st["skip"], [["2027-01-08", "2027-01-10"]])
+            weather.set_feldberg(True, NOW, home)
+            self.assertEqual(weather.read_feldberg(home)["skip"], [["2027-01-08", "2027-01-10"]])

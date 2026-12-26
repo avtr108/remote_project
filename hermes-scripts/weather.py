@@ -374,19 +374,50 @@ def feldberg_flag(home=None):
     return Path(home or os.environ.get("HERMES_HOME", "/data/.hermes")) / "state" / "weather-feldberg.json"
 
 
-def feldberg_on(home=None):
+def read_feldberg(home=None):
+    """{"on": bool, "skip": [[from, to], ...]}; a missing or broken file means off, no skips."""
     try:
-        return bool(json.loads(feldberg_flag(home).read_text()).get("on"))
-    except (OSError, ValueError, AttributeError):
-        return False
+        data = json.loads(feldberg_flag(home).read_text())
+        skip = [[date.fromisoformat(a).isoformat(), date.fromisoformat(b).isoformat()]
+                for a, b in data.get("skip", [])]
+        return {"on": bool(data.get("on")), "skip": skip}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {"on": False, "skip": []}
 
 
-def set_feldberg(on, now=None, home=None):
+def feldberg_on(home=None):
+    return read_feldberg(home)["on"]
+
+
+def skipped(day, skip):
+    return any(date.fromisoformat(a) <= day <= date.fromisoformat(b) for a, b in skip)
+
+
+def write_feldberg(state, now=None, home=None):
     path = feldberg_flag(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     now = (now or datetime.now(timezone.utc)).astimezone(TZ)
-    path.write_text(json.dumps({"on": bool(on), "changed_at": now.isoformat()}))
-    return {"feldberg": "on" if on else "off", "changed_at": now.isoformat()}
+    today = now.date()
+    skip = sorted(r for r in state["skip"] if date.fromisoformat(r[1]) >= today)  # drop past ranges
+    path.write_text(json.dumps({"on": state["on"], "skip": skip, "changed_at": now.isoformat()}))
+    return {"feldberg": "on" if state["on"] else "off", "skip": skip, "changed_at": now.isoformat()}
+
+
+def set_feldberg(on, now=None, home=None):
+    return write_feldberg({**read_feldberg(home), "on": bool(on)}, now, home)
+
+
+def skip_feldberg(start, end, now=None, home=None):
+    """Days off: no Feldberg lines for these dates while the switch stays on."""
+    if end < start:
+        start, end = end, start
+    state = read_feldberg(home)
+    state["skip"] = state["skip"] + [[start.isoformat(), end.isoformat()]]
+    return write_feldberg(state, now, home)
+
+
+def clear_skips(now=None, home=None):
+    return write_feldberg({**read_feldberg(home), "skip": []}, now, home)
 
 
 FELDBERG_DAYS = (1, 2)  # daily briefing while switched on: tomorrow and the day after
@@ -404,19 +435,23 @@ def target_days(mode, today, trip_date=None, trip_days=1):
 
 
 def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=None,
-                 trip_date=None, trip_days=1, feldberg=False):
+                 trip_date=None, trip_days=1, feldberg=False, feldberg_skip=()):
     """places: {key: loc} for mode "trip"; the fixed locations otherwise."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     fetchers = fetchers or FETCHERS
     today = now.astimezone(TZ).date()
     feldberg = feldberg and mode == "daily"
     days = target_days(mode, today, trip_date, trip_days)
-    days_for = {"feldberg": [today + timedelta(days=n) for n in FELDBERG_DAYS]} if feldberg else {}
+    fb_days = [today + timedelta(days=n) for n in FELDBERG_DAYS]
+    fb_skipped = [d for d in fb_days if skipped(d, feldberg_skip)] if feldberg else []
+    fb_days = [d for d in fb_days if d not in fb_skipped]
+    days_for = {"feldberg": fb_days} if feldberg and fb_days else {}
     start, end = days[0], max([days[-1]] + [d for ds in days_for.values() for d in ds])
     if places is None:
-        keys = ["freiburg", "feldberg"] if mode != "daily" or feldberg else ["freiburg"]
+        keys = ["freiburg", "feldberg"] if mode != "daily" or days_for else ["freiburg"]
         places = {k: LOCATIONS[k] for k in keys}
     report = {"generated_at": now.isoformat(), "mode": mode, "timezone": "Europe/Berlin", "feldberg": feldberg,
+              "feldberg_skipped": [d.isoformat() for d in fb_skipped],
               "day_window": f"{DAY_START:02d}:00-{DAY_END:02d}:00", "locations": {}}
     if mode == "trip" and (end - today).days >= MAX_TRIP_DAYS:
         report["status"] = "TOO_FAR_AHEAD"
@@ -473,25 +508,42 @@ def main(argv=None):
     ap.add_argument("--elevation", type=float, help="trip: metres, for summits")
     ap.add_argument("--date", help="trip: YYYY-MM-DD, heute/today or morgen/tomorrow (default: tomorrow)")
     ap.add_argument("--days", type=int, default=1, help="trip: number of days from --date (1-3)")
-    ap.add_argument("--feldberg", choices=("on", "off", "status"),
-                    help="switch Feldberg (today + tomorrow) in the daily report on or off; no report is built")
+    ap.add_argument("--feldberg", choices=("on", "off", "status", "skip", "clear-skips"),
+                    help="Feldberg (tomorrow + day after) in the daily report: on, off, status, "
+                         "skip --from/--to (days off), clear-skips")
+    ap.add_argument("--from", dest="date_from", help="skip: first day off, YYYY-MM-DD")
+    ap.add_argument("--to", dest="date_to", help="skip: last day off, YYYY-MM-DD (default: --from)")
     ap.add_argument("--format", choices=("json", "text"), default=os.environ.get("WEATHER_FORMAT", "json"))
     ap.add_argument("--now", help="ISO timestamp (tests)")
     ap.add_argument("--cache-dir", default=str(Path(os.environ.get("HERMES_HOME", "/data/.hermes")) / "cache"))
     args = ap.parse_args(argv)
     now = datetime.fromisoformat(args.now) if args.now else None
     if args.feldberg:
-        out = ({"feldberg": "on" if feldberg_on() else "off"} if args.feldberg == "status"
-               else set_feldberg(args.feldberg == "on", now))
+        if args.feldberg == "status":
+            st = read_feldberg()
+            out = {"feldberg": "on" if st["on"] else "off", "skip": st["skip"]}
+        elif args.feldberg == "skip":
+            try:
+                first = date.fromisoformat(args.date_from)
+                last = date.fromisoformat(args.date_to or args.date_from)
+            except (TypeError, ValueError):
+                print(json.dumps({"status": "BAD_DATE", "note": "--from YYYY-MM-DD [--to YYYY-MM-DD] fehlt"}))
+                return 0
+            out = skip_feldberg(first, last, now)
+        elif args.feldberg == "clear-skips":
+            out = clear_skips(now)
+        else:
+            out = set_feldberg(args.feldberg == "on", now)
         if args.feldberg == "on":  # answer the switch with tomorrow and the day after right away
-            rep = build_report("daily", now, args.cache_dir, feldberg=True)
-            out["report"] = {**rep, "locations": {"feldberg": rep["locations"]["feldberg"]}}
+            rep = build_report("daily", now, args.cache_dir, feldberg=True, feldberg_skip=out["skip"])
+            out["report"] = {**rep, "locations": {k: v for k, v in rep["locations"].items() if k == "feldberg"}}
         print(json.dumps(out, ensure_ascii=False))
         return 0
     if args.mode == "trip":
         report = trip_report(args, now)
     else:
-        report = build_report(args.mode, now, args.cache_dir, feldberg=feldberg_on())
+        st = read_feldberg()
+        report = build_report(args.mode, now, args.cache_dir, feldberg=st["on"], feldberg_skip=st["skip"])
     print(to_text(report) if args.format == "text" else json.dumps(report, ensure_ascii=False, separators=(",", ":")))
     return 0
 
