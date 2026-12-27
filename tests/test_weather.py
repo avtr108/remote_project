@@ -372,11 +372,11 @@ class Sunglasses(unittest.TestCase):
             a = self.trip_day(self.day_with(lambda h: code))
             self.assertNotIn("Sonnenbrille", a["packing"])
 
-    def test_four_clear_hours_are_enough(self):
-        sunny_morning = self.day_with(lambda h: 0 if 8 <= h < 12 else 3)
-        self.assertIn("Sonnenbrille", self.trip_day(sunny_morning)["packing"])
+    def test_three_clear_hours_are_enough(self):
         three = self.day_with(lambda h: 0 if 8 <= h < 11 else 3)
-        self.assertNotIn("Sonnenbrille", self.trip_day(three)["packing"])
+        self.assertIn("Sonnenbrille", self.trip_day(three)["packing"])
+        two = self.day_with(lambda h: 0 if 8 <= h < 10 else 3)
+        self.assertNotIn("Sonnenbrille", self.trip_day(two)["packing"])
 
     def test_dwd_alone_never_gives_sunglasses(self):
         dwd_only = weather.build_report("trip", NOW, None, fetchers(None, hours(FRI)),
