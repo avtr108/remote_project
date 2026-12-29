@@ -25,9 +25,10 @@ Home is Freiburg im Breisgau (47.996, 7.857). If the question needs a starting p
 
 ## Routes
 - Ask for start or destination only if it is missing and the rule above does not settle it.
-- `travelMode`: `DRIVE`, `WALK`, `BICYCLE` or `TRANSIT`. If the user names none, ask once.
+- `travelMode`: `DRIVE`, `WALK` or `BICYCLE`. If the user names none, ask once.
 - Departure and arrival times need the Berlin offset (`+01:00` in winter, `+02:00` in summer). Take today's date from the terminal (`date`), not from your own idea of it.
 - Live traffic (`routingPreference: ROUTING_PREFERENCE_TRAFFIC_AWARE_OPTIMAL`) only when the user asks about traffic or the arrival time matters. It costs more.
+- Bus, tram or train ("Wann kommt die Bahn?"): use the skill `transit`. Google returns no departure times here.
 - Answer with distance, duration and mode. Never invent lines, stops, platforms or directions.
 
 ## Pollen
