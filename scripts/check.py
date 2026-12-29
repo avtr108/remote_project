@@ -71,6 +71,7 @@ def check_merge():
             "model": {"provider": "openrouter", "default": "x", "base_url": "https://old.example"},
             "memory": {"memory_enabled": True, "user_char_limit": 1375},
             "keep_me": {"untouched": True},
+            "skills": {"disabled": ["switched-off-by-hand"]},
         }))
         res = run_merge(home)
         if res.returncode != 0 or "merged" not in res.stdout:
@@ -89,6 +90,8 @@ def check_merge():
                 fail(f"merge-config.py: {path} is {node!r} after merge, overlay says {value!r}")
         if merged.get("keep_me") != {"untouched": True}:
             fail("merge-config.py: dropped a key that is not in the overlay")
+        if "switched-off-by-hand" not in merged.get("skills", {}).get("disabled", []):
+            fail("merge-config.py: re-enabled a skill that was switched off by hand")
         if merged.get("memory", {}).get("user_char_limit") != 1375:
             fail("merge-config.py: dropped a nested key that is not in the overlay")
         if "base_url" in merged.get("model", {}) and overlay.get("model", {}).get("provider") != "openrouter":

@@ -41,7 +41,14 @@ def main():
     if isinstance(old_model, str):  # legacy string form
         config["model"] = {"default": old_model}
 
+    disabled = (config.get("skills") or {}).get("disabled") or []
+    if isinstance(disabled, str):
+        disabled = [disabled]
     merge(config, overlay)
+    # Lists are replaced by the merge; this one is added to, so skills switched off by hand stay off.
+    ours = (overlay.get("skills") or {}).get("disabled")
+    if ours:
+        config["skills"]["disabled"] = ours + [name for name in disabled if name not in ours]
     after = yaml.safe_dump(config, sort_keys=False)
     if after == before:
         print("[overlay] config already up to date")
