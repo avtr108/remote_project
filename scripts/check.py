@@ -16,7 +16,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 OVERLAY = ROOT / "hermes-overlay.yaml"
 MAX_DESCRIPTION = 1024  # Hermes' skill description limit (tools/skills_tool.py)
-SECRET_KEY = re.compile(r"(api_key|token|secret|password)", re.I)
+SECRET_KEY = re.compile(r"(api[_-]?key|token|secret|password|authorization)", re.I)
+ENV_REF = re.compile(r"(Bearer )?\$\{[A-Z0-9_]+\}")  # filled in by Hermes from the environment
 
 errors = []
 
@@ -46,7 +47,8 @@ def check_overlay():
         fail(f"{OVERLAY.name}: must be a non-empty mapping")
         return
     for path, value in walk(overlay):
-        if SECRET_KEY.search(path.rsplit(".", 1)[-1]) and value not in (None, ""):
+        if SECRET_KEY.search(path.rsplit(".", 1)[-1]) and value not in (None, "") \
+                and not ENV_REF.fullmatch(str(value)):
             fail(f"{OVERLAY.name}: {path} looks like a secret; set it in Railway variables instead")
 
 
