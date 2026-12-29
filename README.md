@@ -24,6 +24,21 @@ On every boot `merge-config.py` merges the overlay into `/data/.hermes/config.ya
 
 Never commit keys. Set `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `TAVILY_API_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and channel tokens in Railway variables or the Hermes dashboard.
 
+## Matrix
+
+Hermes can answer on Matrix and Telegram at the same time. The image already contains the Matrix and encryption libraries. The channel stays off until these Railway variables exist:
+
+| Variable | Value |
+|---|---|
+| `MATRIX_ALLOWED_USERS` | your own Matrix ID, e.g. `@you:matrix.org`. **Set it before or together with the login**: Hermes has terminal access |
+| `MATRIX_HOMESERVER` | `https://matrix-client.matrix.org` for matrix.org |
+| `MATRIX_USER_ID`, `MATRIX_PASSWORD` | the bot's own account, not yours |
+| `MATRIX_DEVICE_ID` | any fixed name, e.g. `HERMESBOT`; keeps the encryption identity across restarts |
+| `MATRIX_E2EE_MODE` | `required` |
+| `MATRIX_RECOVERY_KEY` | the bot account's recovery key from Element |
+
+Then open a direct chat with the bot and send `!sethome` if reminders should arrive there. Existing cron jobs keep their own delivery target. Encryption keys are stored on the volume in `/data/.hermes/platforms/matrix/store`; do not delete them. Rollback: remove the `MATRIX_*` variables.
+
 ## Checks
 
 `python3 scripts/check.py` (needs PyYAML) validates the overlay (valid YAML, no secrets), runs `merge-config.py` against a sample config (first boot, merge, untouched keys, backup, idempotent), checks every `SKILL.md` frontmatter, `railway.toml` and the Dockerfile's `COPY` sources and pinned base image. CI (`.github/workflows/check.yml`) runs it plus `shellcheck docker-entrypoint.sh` on every PR.
