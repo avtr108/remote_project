@@ -15,6 +15,7 @@ Personal Hermes Agent on Railway. Based on [arjunkomath/hermes-agent-railway-tem
 | Memory | Saves need approval (`memory.write_approval`); review with `/memory pending` |
 | Web search | Tavily; needs `TAVILY_API_KEY` in Railway variables |
 | Google Calendar and Drive | `hermes-scripts/google_access.py`; needs `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in Railway variables, then one login in the chat ("Google verbinden") |
+| Google Maps and pollen | `skills/personal/google-maps` on Google's MCP server (`mcp_servers.google_maps` in the overlay); needs `GOOGLE_MAPS_API_KEY` in Railway variables. Restrict the key to "Maps Experience agent tools" (`mapstools.googleapis.com`) and set a daily quota in Google Cloud |
 | Daily briefing | `skills/personal/daily-briefing`, set up with `/daily-briefing` (creates a cron job) |
 | Trip weather | `skills/personal/trip-weather`: ask "Feldberg morgen" or any place and day; `hermes-scripts/weather.py --mode trip` (Open-Meteo + DWD, geocoding for other places, asks when a name is ambiguous) |
 | Remembro helper | `skills/personal/remembro-helper`, snapshot of the Remembro project plus an idea inbox |

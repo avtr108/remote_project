@@ -89,3 +89,27 @@ matrix:
   ignore_user_patterns:      # never answer bridge ghosts (reply loops)
     - "^@telegram_"
     - "^@whatsapp_"
+
+# Google Maps and pollen via Google's own MCP server ("Maps Experience agent tools"). Inactive until
+# GOOGLE_MAPS_API_KEY is set in Railway variables. Chosen over the Places, Routes and Pollen APIs:
+# with an EEA billing address Google limits Places API content to nine fixed uses, while its terms
+# explicitly allow these tools to feed an LLM, if the source links are shown with the answer.
+# Free: 10,000 calls/month (Essentials), 5,000 (Pro: reviews, live traffic, more than 5 places).
+# Hermes loads the tool schemas on demand (tool_search), so they do not weigh on every message.
+# Rollback: set enabled to false (the overlay merge never deletes keys).
+mcp_servers:
+  google_maps:
+    url: https://mapstools.googleapis.com/mcp
+    headers:
+      X-Goog-Api-Key: ${GOOGLE_MAPS_API_KEY}
+    enabled: true
+    timeout: 30
+    connect_timeout: 20
+    sampling:
+      enabled: false
+    elicitation:
+      enabled: false
+    tools:
+      include: [search_places, compute_routes, lookup_weather]
+      resources: false
+      prompts: false
