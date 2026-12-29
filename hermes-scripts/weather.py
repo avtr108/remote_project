@@ -43,6 +43,8 @@ DAY_START, DAY_END = 8, 20  # local hours [8, 20): the window all day metrics us
 MIN_HOURS = 6  # fewer present hours than this and the metric stays missing
 CORE = ("tmin", "tmax", "precip_sum", "wind_max", "gust_max")
 TOLERANCE = {"tmin": 4.0, "tmax": 4.0, "precip_sum": 3.0, "wind_max": 15.0, "gust_max": 20.0, "prob_max": 40.0}
+GOOGLE_METRICS = ("tmax", "precip_sum", "gust_max")  # what a Google day forecast can settle; its minimum is the night
+SUMMIT_FROM_M = 1000  # from here on Google's grid value is not the weather up there (geocoded towns have an elevation too)
 STALE_AFTER_H = 3  # cached data older than this is reported as STALE
 CACHE_MAX_AGE_H = 24  # cached data older than this is not used at all
 HTTP_TIMEOUT = 15
@@ -258,7 +260,30 @@ def worst_case(per_source):
     }
 
 
-def day_report(day, loc_data):
+def is_summit(loc):
+    return (loc.get("elevation") or 0) >= SUMMIT_FROM_M
+
+
+def google_check(status, per_source, found, summit=False):
+    """Does this day need Google as a third source? Hermes asks Google itself (skill google-maps).
+
+    Yes when both sources are missing or old, or when a metric that matters has only one source or
+    differs by more than TOLERANCE. Google has no summit forecast, so on a mountain only rain counts.
+    """
+    if status in ("UNAVAILABLE", "STALE"):
+        return {"needed": True, "summit": summit, "reasons": [{"metric": None, "why": status}]}
+    metrics = ("precip_sum",) if summit else GOOGLE_METRICS
+    reasons = []
+    for key in metrics:
+        have = sum(1 for m in per_source.values() if m and m.get(key) is not None)
+        if have < 2:
+            reasons.append({"metric": key, "why": "NO_SOURCE" if have == 0 else "ONE_SOURCE"})
+        elif any(c["metric"] == key for c in found):
+            reasons.append({"metric": key, "why": "CONFLICT"})
+    return {"needed": bool(reasons), "summit": summit, "reasons": reasons}
+
+
+def day_report(day, loc_data, summit=False):
     per_source = {s: (aggregate(loc_data[s]["records"], day) if loc_data[s]["records"] else None) for s in SOURCES}
     usable = {s: m for s, m in per_source.items() if m and any(m[k] is not None for k in CORE)}
     complete = {s: m for s, m in usable.items() if all(m[k] is not None for k in CORE)}
@@ -279,6 +304,7 @@ def day_report(day, loc_data):
         "date": day.isoformat(), "weekday": ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][day.weekday()],
         "status": status, "sources_used": sorted(usable), "conflicts": found,
         "per_source": per_source, "worst_case": worst_case(usable),
+        "google_check": google_check(status, per_source, found, summit),
     }
 
 
@@ -546,7 +572,7 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
     cache = {}
     for key, loc in places.items():
         cache[key] = data = fetch_place(key, loc, start, end, now, cache_dir, fetchers)
-        reports = [day_report(d, data) for d in days]
+        reports = [day_report(d, data, is_summit(loc)) for d in days]
         for rep in reports:
             rep["assessment"] = trip_assess(rep) if mode == "trip" else assess(key, rep)
         report["locations"][key] = place_entry(loc, data, reports)
@@ -555,7 +581,7 @@ def build_report(mode="daily", now=None, cache_dir=None, fetchers=None, places=N
         if wanted:
             loc = LOCATIONS[place]
             data = cache.get(place) or fetch_place(place, loc, start, end, now, cache_dir, fetchers)
-            reports = [day_report(d, data) for d in wanted]
+            reports = [day_report(d, data, is_summit(loc)) for d in wanted]
             for rep in reports:
                 rep["assessment"] = trip_assess(rep)
             entry.update(place_entry(loc, data, reports))

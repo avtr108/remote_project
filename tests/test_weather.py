@@ -148,6 +148,42 @@ class Weather(unittest.TestCase):
         self.assertTrue(src["retrieved_at"] and src["from"] and src["to"])
 
 
+class GoogleCheck(unittest.TestCase):
+    """When Hermes should ask Google as a third source."""
+
+    def check(self, om, dwd, loc="freiburg"):
+        return day(report(om, dwd), loc, FRI)["google_check"]
+
+    def why(self, *args, **kw):
+        return {(r["metric"], r["why"]) for r in self.check(*args, **kw)["reasons"]}
+
+    def test_agreement_needs_no_google(self):
+        self.assertEqual(self.check(week(), week()), {"needed": False, "summit": False, "reasons": []})
+
+    def test_thresholds(self):
+        self.assertFalse(self.check(week(), week(**{FRI: dict(temp=12.0)}))["needed"])  # exactly 4 degrees
+        self.assertIn(("tmax", "CONFLICT"), self.why(week(), week(**{FRI: dict(temp=12.1)})))
+        self.assertIn(("precip_sum", "CONFLICT"), self.why(week(), week(**{FRI: dict(precip=0.3)})))  # 3.6 mm
+        self.assertIn(("gust_max", "CONFLICT"), self.why(week(), week(**{FRI: dict(gust=41.0)})))
+
+    def test_probability_alone_is_not_enough(self):
+        rep = day(report(week(), week(**{FRI: dict(prob=80)})), "freiburg", FRI)
+        self.assertEqual(rep["status"], "CONFLICTING")
+        self.assertFalse(rep["google_check"]["needed"])
+
+    def test_one_or_no_source(self):
+        self.assertIn(("precip_sum", "ONE_SOURCE"), self.why(week(), None))
+        self.assertEqual(self.why(None, None), {(None, "UNAVAILABLE")})
+
+    def test_summit_only_rain(self):
+        self.assertFalse(self.check(week(), week(**{FRI: dict(temp=20.0, gust=90.0)}), "feldberg")["needed"])
+        self.assertEqual(self.why(week(), week(**{FRI: dict(precip=0.5)}), "feldberg"), {("precip_sum", "CONFLICT")})
+
+    def test_geocoded_town_is_not_a_summit(self):
+        self.assertFalse(weather.is_summit({"elevation": 278}))
+        self.assertTrue(weather.is_summit(weather.LOCATIONS["feldberg"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

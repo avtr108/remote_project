@@ -36,6 +36,7 @@ Short, in the user's language (default German), readable on a phone:
 
 ## Rules
 - Numbers from the JSON only. `null` is unknown: say "keine Daten", never fill it in.
+- If `google_check.needed` is true for a day you report, load the skill `google-maps` and add its line from **Weather as third source** after the weather.
 - `CONFLICTING`: give both sources' values (`per_source`), do not average.
 - `STALE`: say the data is old. `UNAVAILABLE`: say the weather is not available and give no packing advice beyond basics.
 - Never use web search for weather. Never guess which of two same-named places is meant.

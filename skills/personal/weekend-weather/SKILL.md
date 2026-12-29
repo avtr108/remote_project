@@ -30,6 +30,7 @@ Write a short message in the user's language (default German) for Friday to Sund
 
 ## Rules
 - Report numbers from the JSON only. A `null` value is unknown: say "keine Daten", never fill it in.
+- If `google_check.needed` is true for a day you report, load the skill `google-maps` and add its line from **Weather as third source** after the weather.
 - `CONFLICTING`: show both sources' values (`per_source`) and say they disagree. Do not average them.
 - `STALE`: say the data is old. `UNAVAILABLE` or `INSUFFICIENT_DATA`: say so plainly and do not recommend.
 - Do not repeat the daily task list or reminders here.
