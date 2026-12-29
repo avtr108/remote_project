@@ -1,6 +1,6 @@
 ---
 name: google-maps
-description: Places, routes and pollen from Google Maps. Use it when the user asks for a place, shop, address or opening hours ("Wo ist die nächste Apotheke?"), for a way or travel time ("Wie lange zum Feldberg mit dem Auto?"), or for pollen ("Pollen heute", "Fliegt die Birke?"). Not for weather, which comes from trip-weather and daily-briefing.
+description: Places, routes and pollen from Google Maps. Use it when the user asks for a place, shop, address or opening hours ("Wo ist die nächste Apotheke?"), for a way or travel time ("Wie lange zum Feldberg mit dem Auto?"), or for pollen ("Pollen heute", "Fliegt die Birke?"). For weather only as the third source, when a weather script reports google_check.needed; otherwise weather comes from trip-weather and daily-briefing.
 version: 1.0.0
 metadata:
   hermes:
@@ -13,7 +13,7 @@ metadata:
 Use the tools of the MCP server `google_maps`. If they are not listed directly, load them with `tool_describe` and run them with `tool_call`:
 - `mcp__google_maps__search_places`: places, addresses, phone numbers, opening hours
 - `mcp__google_maps__compute_routes`: distance and duration
-- `mcp__google_maps__lookup_weather`: here only for pollen
+- `mcp__google_maps__lookup_weather`: pollen, and weather only as described under **Weather as third source**
 
 ## Where the user is
 Home is Freiburg im Breisgau (47.996, 7.857). If the question needs a starting point or area and names none, run `python3 $HERMES_HOME/scripts/weather.py --travel status` with the terminal tool and use its `lat`/`lon` if `travel` is `on`, otherwise home. Say which place you used. Always write town and country into the query ("Apotheke in Freiburg im Breisgau, Deutschland"): Freiburg never means the Swiss town.
@@ -35,6 +35,16 @@ Home is Freiburg im Breisgau (47.996, 7.857). If the question needs a starting p
 - Answer: day and place, then the plants with an index of 1 or more, highest first, with value and word ("Birke 3 von 5, mäßig"). If nothing reaches 1: "Kaum Pollen in der Luft."
 - Leave out plants without an index. If the user asks about one, say there is no value for it. Rye (Roggen) is not listed separately by Google: say so and never guess it from grasses.
 - No medical advice.
+
+## Weather as third source
+Open-Meteo and DWD stay the main sources. Ask Google only for a day whose `google_check.needed` is true in the JSON of `weather.py`, never on your own judgement.
+- `capabilities: ["WEATHER"]`, `languageCode: de`, `location.latLng` from the place's `lat`/`lon`, `date` = that day, no `hour`. One call per day, at most 3 calls per answer; today and tomorrow first.
+- Compare only the metrics named in `google_check.reasons` (all three if `metric` is null): `tmax` with `maxTemperature`, `precip_sum` (mm) with `precipitation.qpf`, `gust_max` (km/h) with `wind.gust`.
+- Google covers the whole day, the script 08:00 to 20:00. So never compare the minimum temperature, and say "ganzer Tag" next to Google's rain.
+- First write the normal answer from the script, unchanged, with its packing list. Then one separate line: "Google zum Vergleich: ..." with the values, which of the two sources is closer ("näher an DWD"), and the source link. Never average, never replace a script value, never change the packing list.
+- `google_check.summit` true (Feldberg and other places from 1000 m): rain only, also when both sources failed. Google has no summit forecast.
+- Script status `UNAVAILABLE`: Google's values are then the only ones. Say "nur Google, keine eigenen Daten".
+- If the Google call fails, leave the line out and keep the script's status.
 
 ## Rules
 - Google requires its sources: right after the Google content, add the links from the `attribution` fields ("Quelle: Google Maps, <link>"), once per place, route or pollen result. Keep Google content in its own block, not mixed with facts from elsewhere.
