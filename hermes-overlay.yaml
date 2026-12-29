@@ -38,6 +38,10 @@ model_aliases:
 skills:
   external_dirs:
     - /usr/local/share/hermes-skills
+  # Bundled skill that asks for Gmail and full Drive access and gets picked over our own
+  # google-calendar-drive. Skills switched off in the dashboard stay off (merge-config.py).
+  disabled:
+    - google-workspace
 
 # Memory writes need approval: Hermes asks in chat before saving; saves from the
 # background review wait in /memory pending (/memory approve <id>, /memory reject <id>).
