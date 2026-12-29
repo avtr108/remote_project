@@ -27,6 +27,10 @@ mkdir -p "${HERMES_HOME:-/data/.hermes}/scripts" \
     && cp /usr/local/share/hermes-scripts/*.py "${HERMES_HOME:-/data/.hermes}/scripts/" \
     || echo "[scripts] sync failed, continuing"
 
+# Hands the Google OAuth client from the Railway variables to google_access.py (no-op without them).
+python /usr/local/share/hermes-scripts/google_access.py sync-client \
+    || echo "[google] client sync failed, continuing"
+
 python /usr/local/bin/hermes-merge-config || echo "[overlay] merge step failed, continuing"
 
 exec /opt/hermes/docker/entrypoint-dispatch.sh "$@"
