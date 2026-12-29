@@ -78,3 +78,14 @@ sessions:
   auto_archive: true
   auto_archive_days: 30
   min_interval_hours: 24
+
+# Matrix, next to Telegram. Inactive until the login is set in Railway variables (see README,
+# "Matrix"). The account IDs and the allowlist live there too, not here.
+matrix:
+  require_mention: true      # in rooms only when @mentioned; direct chats always answer
+  session_scope: room        # one conversation per room instead of one per message
+  auto_thread: false
+  process_notices: false
+  ignore_user_patterns:      # never answer bridge ghosts (reply loops)
+    - "^@telegram_"
+    - "^@whatsapp_"
