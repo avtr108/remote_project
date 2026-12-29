@@ -41,6 +41,8 @@ SOURCES = ("open_meteo", "dwd")
 
 DAY_START, DAY_END = 8, 20  # local hours [8, 20): the window all day metrics use
 MIN_HOURS = 6  # fewer present hours than this and the metric stays missing
+SUN_CODE_MAX = 1  # WMO weather code 0 clear, 1 mainly clear
+SUN_HOURS = 3  # this many clear daytime hours (Open-Meteo) and "Sonnenbrille" goes on the list
 CORE = ("tmin", "tmax", "precip_sum", "wind_max", "gust_max")
 TOLERANCE = {"tmin": 4.0, "tmax": 4.0, "precip_sum": 3.0, "wind_max": 15.0, "gust_max": 20.0, "prob_max": 40.0}
 STALE_AFTER_H = 3  # cached data older than this is reported as STALE
@@ -233,6 +235,7 @@ def aggregate(records, day):
         "wind_max": max(wind) if wind else None, "gust_max": max(gust) if gust else None,
         "snow_sum": round(sum(snow), 1) if snow else None,
         "code_max": int(max(code)) if code else None,
+        "sun_hours": sum(1 for c in code if c <= SUN_CODE_MAX) if code else None,
         "hours": len(rows),
     }
 
@@ -347,6 +350,7 @@ def assess(loc_key, day):
         out = {"wind": wind_label(m), "precipitation_mm": m["precip_sum"],
                "snow": "keine Daten" if snow is None else f"{snow} cm Neuschnee" if snow > 0 else "kein Neuschnee",
                "note": "Schneelage/Schneehöhe nicht verfügbar"}
+    out["sunglasses"] = sunny(day)
     out["mountain_biking"] = mtb_rating(day)
     return out
 
@@ -368,6 +372,12 @@ def packing(m):
     return items
 
 
+def sunny(day):
+    """True with enough clear daytime hours. Only Open-Meteo has weather codes; missing data = False."""
+    om = (day.get("per_source") or {}).get("open_meteo") or {}
+    return (om.get("sun_hours") or 0) >= SUN_HOURS
+
+
 def ice_risk(m):
     """True when snow or frost makes slippery paths likely; None without data."""
     if m["snow_sum"] is None and m["tmin"] is None:
@@ -380,7 +390,7 @@ def trip_assess(day):
     snow = m["snow_sum"]
     return {"clothing": clothing(m), "rain_protection": rain_protection(m), "wind": wind_label(m),
             "snow": "keine Daten" if snow is None else f"{snow} cm Neuschnee" if snow > 0 else "kein Neuschnee",
-            "packing": packing(m), "ice_risk": ice_risk(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
+            "packing": packing(m) + (["Sonnenbrille"] if sunny(day) else []), "ice_risk": ice_risk(m), "note": "Wegzustand und Schneehöhe nicht bewertet (keine Daten)"}
 
 
 # --------------------------------------------------------------------------- place switches
@@ -587,6 +597,8 @@ def to_text(report):
                 line += f", MTB {a['mountain_biking']['rating']}"
             if a.get("packing"):
                 line += f"; einpacken: {', '.join(a['packing'])}"
+            elif a.get("sunglasses"):
+                line += "; Sonnenbrille"
             lines.append(line)
     return "\n".join(lines)
 

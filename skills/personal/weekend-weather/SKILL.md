@@ -23,8 +23,8 @@ metadata:
 The cron script has put a JSON weather report into your context. For a manual request, run `python3 $HERMES_HOME/scripts/weather.py --mode weekend` with the terminal tool instead. Do not read weather web pages.
 
 Write a short message in the user's language (default German) for Friday to Sunday:
-1. **Freiburg:** temperature range, rain (probability and mm), wind and gusts, clothing and rain protection.
-2. **Feldberg:** temperature range, rain, wind and gusts, snow only if the JSON has data.
+1. **Freiburg:** temperature range, rain (probability and mm), wind and gusts, clothing and rain protection, and "Sonnenbrille" on days where `assessment.sunglasses` is true.
+2. **Feldberg:** temperature range, rain, wind and gusts, snow only if the JSON has data, "Sonnenbrille" when `assessment.sunglasses` is true.
 3. **Mountain biking:** the `mountain_biking.rating` per day (GOOD, CONDITIONAL, POOR, INSUFFICIENT_DATA) with its `reasons`. Always add that surface conditions are not assessed.
 4. **Data:** the worst day `status`, the sources used and the retrieval time (`sources.*.retrieved_at`).
 

@@ -1,3 +1,4 @@
+import argparse
 import importlib.util
 import json
 import tempfile
@@ -252,7 +253,7 @@ class Trip(unittest.TestCase):
             self.assertIn(item, packing)
         self.assertFalse(any("Grödel" in i or "Spikes" in i or "Stirnlampe" in i for i in packing))
         self.assertTrue(rep["locations"]["feldberg"]["days"][0]["assessment"]["ice_risk"])
-        warm = week(**{FRI: dict(temp=16.0, apparent=15.0)})
+        warm = week(**{FRI: dict(temp=16.0, apparent=15.0, code=3)})
         mild = self.trip(place="Feldberg", om=warm, dwd=warm)
         self.assertEqual(mild["locations"]["feldberg"]["days"][0]["assessment"]["packing"], [])
 
@@ -345,6 +346,56 @@ class TravelMode(unittest.TestCase):
         loc = rep["locations"]["koeln"]
         self.assertEqual((loc["lat"], loc["lon"]), (50.948, 6.924))
         self.assertIn("clothing", loc["days"][0]["assessment"])
+
+
+class Sunglasses(unittest.TestCase):
+    """"Sonnenbrille" on days with at least SUN_HOURS clear daytime hours (Open-Meteo codes 0-1)."""
+
+    def day_with(self, codes):
+        recs = hours(FRI)
+        for i, r in enumerate(recs):
+            r["code"] = codes(r["t"].hour)
+        return recs + hours(SAT) + hours(SUN)
+
+    def trip_day(self, om):
+        args = argparse.Namespace(place="Feldberg", date=FRI, days=1, lat=None, lon=None, elevation=None,
+                                  cache_dir=None)
+        rep = weather.trip_report(args, NOW, lambda n: [], fetchers(om, hours(FRI)))
+        return rep["locations"]["feldberg"]["days"][0]["assessment"]
+
+    def test_clear_codes_count(self):
+        for code in (0, 1):
+            self.assertIn("Sonnenbrille", self.trip_day(self.day_with(lambda h: code))["packing"])
+
+    def test_cloudy_or_missing_codes_do_not(self):
+        for code in (2, 3, None):
+            a = self.trip_day(self.day_with(lambda h: code))
+            self.assertNotIn("Sonnenbrille", a["packing"])
+
+    def test_three_clear_hours_are_enough(self):
+        three = self.day_with(lambda h: 0 if 8 <= h < 11 else 3)
+        self.assertIn("Sonnenbrille", self.trip_day(three)["packing"])
+        two = self.day_with(lambda h: 0 if 8 <= h < 10 else 3)
+        self.assertNotIn("Sonnenbrille", self.trip_day(two)["packing"])
+
+    def test_dwd_alone_never_gives_sunglasses(self):
+        dwd_only = weather.build_report("trip", NOW, None, fetchers(None, hours(FRI)),
+                                        {"feldberg": weather.LOCATIONS["feldberg"]}, date.fromisoformat(FRI), 1)
+        self.assertNotIn("Sonnenbrille", dwd_only["locations"]["feldberg"]["days"][0]["assessment"]["packing"])
+
+    def test_daily_weekend_and_switched_places(self):
+        sunny, grey = week(), week(**{d: dict(code=3) for d in (FRI, SAT, SUN)})
+        rep = weather.build_report("weekend", NOW, None, fetchers(sunny, sunny))
+        for loc in ("freiburg", "feldberg"):
+            self.assertTrue(all(d["assessment"]["sunglasses"] for d in rep["locations"][loc]["days"]))
+        rep = weather.build_report("weekend", NOW, None, fetchers(grey, grey))
+        self.assertFalse(any(d["assessment"]["sunglasses"] for d in rep["locations"]["freiburg"]["days"]))
+        today = hours("2026-12-10")
+        rep = weather.build_report("daily", NOW, None, fetchers(today + sunny, today + sunny),
+                                   switches={"feldberg": {"on": True, "skip": []}})
+        self.assertTrue(rep["locations"]["freiburg"]["days"][0]["assessment"]["sunglasses"])
+        self.assertIn("Sonnenbrille", rep["switched"]["feldberg"]["days"][0]["assessment"]["packing"])
+        self.assertIn("Sonnenbrille", weather.to_text(rep))
 
 
 class PlaceSwitch(unittest.TestCase):
