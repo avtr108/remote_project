@@ -52,7 +52,7 @@ Keep it short enough to read on a phone lock screen, in the user's language (Ger
 No open-items list and no extra nudges.
 
 ## Rules
-- No calendar or email is connected. Do not claim to know appointments that are not in memory or reminders.
+- The briefing does not read the calendar or email. Do not claim to know appointments that are not in memory or reminders.
 - Never invent items. If a source is empty, say so in a few words or leave the section out.
 - No greetings longer than one word, no motivational filler.
 
